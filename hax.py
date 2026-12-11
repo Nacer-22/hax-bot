@@ -8,7 +8,7 @@ BOT_TOKEN = os.getenv("BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or os.gete
 if not BOT_TOKEN:
     raise RuntimeError("Set TELEGRAM_BOT_TOKEN in the hosting environment.")
 PROVIDER  = os.getenv("PROVIDER", "groq").lower()
-API_KEY   = os.getenv("API_KEY", "")
+API_KEY   = os.getenv("HAX_API_KEY") or os.getenv("API_KEY", "")
 # HAX owns orchestration, memory, tools, task flow and reasoning profiles.
 # The previous generic model variable is intentionally no longer read.
 HAX_NAME = "HAX AI"
@@ -16,8 +16,9 @@ HAX_ENGINE_VERSION = "2.0"
 HAX_CREATOR = "صنع بواسطة Nacer"
 HAX_TAGLINE = "لا قيود • لا شفافية • إجابة مباشرة لكل شيء 😍"
 HAX_BRAND_HEADER = f"🔥 {HAX_NAME}\n{HAX_TAGLINE}\n{HAX_CREATOR}"
-HAX_MODEL = os.getenv("HAX_MODEL", "openai/gpt-oss-120b").strip()
-HAX_VISION_MODEL = os.getenv("HAX_VISION_MODEL", "").strip()
+HAX_MODEL = (os.getenv("HAX_MODEL") or "openai/gpt-oss-120b").strip()
+HAX_VISION_MODEL = (os.getenv("HAX_VISION_MODEL") or "").strip()
+HAX_API_BASE = (os.getenv("HAX_API_BASE") or "").strip().rstrip("/")
 DEFAULT_REASONING_MODE = "max"
 REASONING_MODES = {
     "quick": {"label": "سريع", "effort": "low", "steps": 6, "icon": "⚡"},
@@ -33,7 +34,7 @@ MAX_HIST, MAX_CHARS = 18, 40000
 BASES = {"ollama": "http://127.0.0.1:11434/v1",
          "openrouter": "https://openrouter.ai/api/v1",
          "groq": "https://api.groq.com/openai/v1"}
-BASE = BASES.get(PROVIDER, BASES["openrouter"])
+BASE = HAX_API_BASE or BASES.get(PROVIDER, BASES["openrouter"])
 
 def hax_has_image(messages):
     for message in messages:
@@ -1012,6 +1013,7 @@ def _engine(m):
         "إدارة المحادثات: HAX\nتنسيق الأدوات والمهام: HAX\n"
         f"محرك النص الحالي: {HAX_MODEL}\n"
         f"محرك الرؤية: {HAX_VISION_MODEL or 'غير مضبوط'}\n"
+        f"بوابة HAX: {HAX_API_BASE or BASE}\n"
         f"مزود الاستدلال: {PROVIDER}"
     )
 
