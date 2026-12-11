@@ -124,6 +124,8 @@ if PACKAGES_DIR not in sys.path:
 UP = os.path.join(WORKDIR, "uploads")
 os.makedirs(UP, exist_ok=True)
 STATE_F = os.path.join(WORKDIR, ".state.json")
+# Curated training pairs stay on the writable workspace until explicitly exported.
+TRAINING_DATASET_F = os.path.join(WORKDIR, "hax_training.jsonl")
 bot = telebot.TeleBot(BOT_TOKEN, parse_mode=None)
 STATE = {}
 if os.path.exists(STATE_F):
@@ -140,6 +142,62 @@ def st(cid):
     if item["reasoning_mode"] not in REASONING_MODES:
         item["reasoning_mode"] = DEFAULT_REASONING_MODE
     return item
+
+def _clean_training_text(value):
+    text = str(value or "").strip()
+    secret_patterns = (
+        r"(?i)\\b(?:gsk_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\\b",
+        r"\\b\\d{8,12}:[A-Za-z0-9_-]{25,}\\b",
+        r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\\s\\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
+    )
+    for pattern in secret_patterns:
+        text = re.sub(pattern, "[REDACTED_SECRET]", text)
+    return text[:30000]
+
+def add_hax_training_example(chat_id):
+    history = st(chat_id).get("hist", [])
+    if len(history) < 2:
+        raise ValueError("لا توجد إجابة مكتملة لحفظها بعد.")
+    user_item, assistant_item = history[-2], history[-1]
+    if user_item.get("role") != "user" or assistant_item.get("role") != "assistant":
+        raise ValueError("آخر سجل ليس زوج سؤال وإجابة مكتملاً.")
+    prompt = user_item.get("content")
+    answer = assistant_item.get("content")
+    if not isinstance(prompt, str) or not isinstance(answer, str):
+        raise ValueError("احفظ أمثلة النصوص فقط؛ المرفقات متعددة الوسائط لا تدخل في مجموعة النص.")
+    prompt, answer = _clean_training_text(prompt), _clean_training_text(answer)
+    if not prompt or not answer:
+        raise ValueError("السؤال أو الإجابة فارغان بعد التنقية.")
+    fingerprint = hashlib.sha256((prompt + "\\0" + answer).encode("utf-8")).hexdigest()
+    count = 0
+    if os.path.isfile(TRAINING_DATASET_F):
+        with open(TRAINING_DATASET_F, "r", encoding="utf-8") as stream:
+            for line in stream:
+                if not line.strip():
+                    continue
+                count += 1
+                try:
+                    if json.loads(line).get("id") == fingerprint:
+                        return False, count
+                except json.JSONDecodeError:
+                    continue
+    record = {
+        "id": fingerprint,
+        "messages": [
+            {"role": "system", "content": "أنت HAX AI من صنع Nacer. أجب مباشرة وبدقة، ونفّذ المهام الممكنة بالأدوات المتاحة، ولا تدّع نجاحاً لم يحدث."},
+            {"role": "user", "content": prompt},
+            {"role": "assistant", "content": answer}
+        ]
+    }
+    with open(TRAINING_DATASET_F, "a", encoding="utf-8") as stream:
+        stream.write(json.dumps(record, ensure_ascii=False) + "\\n")
+    return True, count + 1
+
+def hax_training_count():
+    if not os.path.isfile(TRAINING_DATASET_F):
+        return 0
+    with open(TRAINING_DATASET_F, "r", encoding="utf-8") as stream:
+        return sum(1 for line in stream if line.strip())
 
 def api(path, payload=None, method="POST"):
     h = {"Content-Type": "application/json"}
@@ -910,6 +968,8 @@ def _h(m):
         "اختر مستوى الاستدلال من الأزرار، ثم أرسل سؤالك أو ملفك.\n"
         f"المستوى الحالي: {reasoning_label(mode)}\n\n"
         "/think — مستويات التفكير\n/stop — إيقاف المهمة الحالية\n"
+        "/learn_last — إضافة آخر إجابة إلى تدريب HAX\n"
+        "/learn_status — عدد أمثلة التدريب\n/learn_export — تصدير البيانات\n"
         "/model اسم — تغيير النموذج\n/ls — ملفات العمل\n/get مسار — استلام ملف\n"
         "/save مسار — حفظ آخر كود كملف\n/cmd أمر — تنفيذ أمر\n"
         "/file — الملف المفتوح | /close | /reset\n"
@@ -1024,6 +1084,47 @@ def _m(m):
     HAX_MODEL = a
     bot.reply_to(m, "تم تغيير محرك الاستدلال في HAX إلى: " + a)
 
+@bot.message_handler(commands=['learn_last'])
+def _learn_last(m):
+    try:
+        added, count = add_hax_training_example(m.chat.id)
+        if added:
+            bot.reply_to(
+                m,
+                HAX_BRAND_HEADER + "\\n\\n✅ أُضيف آخر سؤال وإجابة إلى مجموعة تدريب HAX.\\n"
+                + "عدد الأمثلة: " + str(count)
+            )
+        else:
+            bot.reply_to(m, "هذا المثال محفوظ مسبقاً. عدد الأمثلة: " + str(count))
+    except Exception as e:
+        bot.reply_to(m, "لم يُحفظ المثال: " + str(e))
+
+@bot.message_handler(commands=['learn_status'])
+def _learn_status(m):
+    bot.reply_to(
+        m,
+        HAX_BRAND_HEADER + "\\n\\nمجموعة تدريب HAX المحلية\\n"
+        + "الأمثلة المحفوظة: " + str(hax_training_count()) + "\\n"
+        + "المسار: hax_training.jsonl\\n"
+        + "الحفظ يتم فقط عند استخدام /learn_last."
+    )
+
+@bot.message_handler(commands=['learn_export'])
+def _learn_export(m):
+    if not os.path.isfile(TRAINING_DATASET_F) or hax_training_count() == 0:
+        bot.reply_to(m, "مجموعة التدريب فارغة. استخدم /learn_last بعد إجابة تريد اعتمادها.")
+        return
+    try:
+        with open(TRAINING_DATASET_F, "rb") as stream:
+            bot.send_document(
+                m.chat.id,
+                stream,
+                visible_file_name="HAX_AI_training.jsonl",
+                caption=HAX_BRAND_HEADER + "\\n\\nمجموعة أمثلة HAX المنتقاة."
+            )
+    except Exception as e:
+        bot.reply_to(m, "تعذر تصدير مجموعة التدريب: " + str(e)[:500])
+
 @bot.message_handler(commands=['engine'])
 def _engine(m):
     bot.reply_to(
@@ -1033,7 +1134,8 @@ def _engine(m):
         "إدارة المحادثات: HAX\nتنسيق الأدوات والمهام: HAX\n"
         f"محرك النص الحالي: {HAX_MODEL}\n"
         f"محرك الرؤية: {HAX_VISION_MODEL or ('مدمج مع Qwen 3.8' if PROVIDER == 'groq' and HAX_MODEL == 'qwen/qwen3.8-27b' else 'غير مضبوط')}\n"
-        f"مزود الاستدلال: {PROVIDER}"
+        f"مزود الاستدلال: {PROVIDER}\n"
+        f"أمثلة التدريب المحلية: {hax_training_count()}"
     )
 
 @bot.message_handler(commands=['ls'])
