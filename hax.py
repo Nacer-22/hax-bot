@@ -37,6 +37,7 @@ DATA.mkdir(exist_ok=True)
 bot=telebot.TeleBot(BOT_TOKEN,parse_mode=None,threaded=True,num_threads=8)
 LOCK=threading.RLock()
 STATE={}
+MODEL_CACHE=[]
 SYSTEM=("You are HAX AI, a capable multilingual assistant. Reply in the user's language. "
         "Be accurate and practical. When asked to edit a file, return its complete revised "
         "contents in one fenced code block and preserve unrelated functionality.")
@@ -85,11 +86,13 @@ def request(method,path,payload=None,timeout=None):
 
 def models():
     d=request("GET","/models",timeout=45)
-    arr=d.get("models",[]) if PROVIDER=="ollama" else d.get("data",[])
-    return [{"id":x.get("name") or x.get("model") if PROVIDER=="ollama" else x.get("id"),
-             "name":x.get("name") or x.get("model") if PROVIDER=="ollama" else x.get("name") or x.get("id")}
-            for x in arr if (x.get("name") or x.get("model")) if PROVIDER=="ollama"] if PROVIDER=="ollama" else [
-            {"id":x.get("id"),"name":x.get("name") or x.get("id")} for x in arr if x.get("id")]
+    arr=d.get("data",d.get("models",[]))
+    result=[]
+    for item in arr:
+        model_id=item.get("id") or item.get("name") or item.get("model")
+        if model_id:
+            result.append({"id":model_id,"name":item.get("name") or model_id})
+    return result
 
 def complete(msgs,model=None):
     d=request("POST","/chat/completions",{"model":model or MODEL,"messages":msgs,"temperature":0.7})
@@ -119,7 +122,11 @@ def extract(path):
     if ext==".xlsx":
         from openpyxl import load_workbook
         w=load_workbook(str(path),read_only=True,data_only=True)
-        return "\n".join(["SHEET "+s.title]+[" | ".join("" if v is None else str(v) for v in row) for row in s.iter_rows(values_only=True)] for s in w.worksheets)
+        lines=[]
+        for sheet in w.worksheets:
+            lines.append("SHEET "+sheet.title)
+            lines.extend(" | ".join("" if v is None else str(v) for v in row) for row in sheet.iter_rows(values_only=True))
+        return "\n".join(lines)
     if ext==".pptx":
         from pptx import Presentation
         p=Presentation(str(path))
@@ -160,21 +167,26 @@ def show_id(m): bot.reply_to(m,"Your Telegram user ID: %s"%m.from_user.id)
 
 @bot.message_handler(commands=["models"])
 def list_models(m):
+    global MODEL_CACHE
     try:
-        arr=models()
-        if not arr: return bot.reply_to(m,"No models were returned by the provider.")
+        MODEL_CACHE=models()[:40]
+        if not MODEL_CACHE: return bot.reply_to(m,"No models were returned by the provider.")
         kb=InlineKeyboardMarkup(row_width=1)
-        for x in arr[:40]:
-            if x["id"]: kb.add(InlineKeyboardButton((x["name"] or x["id"])[:55],callback_data="mdl:"+x["id"][:180]))
+        for i,x in enumerate(MODEL_CACHE):
+            kb.add(InlineKeyboardButton((x["name"] or x["id"])[:55],callback_data="mdl:"+str(i)))
         bot.send_message(m.chat.id,"Current model: %s\nChoose a model:"%MODEL,reply_markup=kb)
     except Exception as e: bot.reply_to(m,"Could not load models:\n%s"%str(e)[:2500])
 
 @bot.callback_query_handler(func=lambda c:c.data.startswith("mdl:"))
 def pick_model(c):
     global MODEL
-    MODEL=c.data[4:]
-    bot.answer_callback_query(c.id,"Model selected")
-    bot.send_message(c.message.chat.id,"Selected model: "+MODEL)
+    try:
+        index=int(c.data.split(":",1)[1])
+        MODEL=MODEL_CACHE[index]["id"]
+        bot.answer_callback_query(c.id,"Model selected")
+        bot.send_message(c.message.chat.id,"Selected model: "+MODEL)
+    except Exception:
+        bot.answer_callback_query(c.id,"This list expired. Send /models again.",show_alert=True)
 
 @bot.message_handler(commands=["model"])
 def set_model(m):
