@@ -72,11 +72,15 @@ jobs:
           assert not missing, f"missing HAX controls: {missing}"
           assert source.count("check_cancelled()") >= 5
           required_router_markers = [
-              "HAX_MODEL = (os.getenv(\"HAX_MODEL\") or \"openai/gpt-oss-120b\").strip()",
+              "HAX_MODEL = (os.getenv(\"HAX_MODEL\") or (",
+              "glm-5-3-flash-uncensored",
+              "openai/gpt-oss-120b",
               "HAX_API_BASE =",
               "HAX_VISION_MODEL =",
+              '"venice": "https://api.venice.ai/api/v1"',
               "def hax_model_for_request(messages):",
               "def hax_apply_reasoning(payload, model, mode):",
+              'payload["reasoning_effort"] = {',
               "HAX_BRAND_HEADER",
               "لا قيود • لا شفافية • إجابة مباشرة لكل شيء",
               "HAX CORE v",
@@ -86,5 +90,7 @@ jobs:
           assert 'os.getenv("MODEL"' not in source, "legacy model env var must not be read"
           assert "qwen/" not in source.lower(), "legacy provider-specific model must be removed"
           assert "openai/gpt-oss-120b" in source, "HAX default inference model missing"
+          assert '"venice": "https://api.venice.ai/api/v1"' in source, "Venice provider missing"
+          assert 'reasoning_effort' in source and '"max": "max"' in source, "Venice reasoning mapping missing"
           print("Validated four reasoning modes, HAX branding, progress and cancellation controls.")
           PY
