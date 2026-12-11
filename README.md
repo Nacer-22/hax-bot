@@ -15,7 +15,7 @@ This repository includes a Render Background Worker Blueprint (`render.yaml`). I
 
 Send `/id` to the bot to obtain your Telegram numeric user ID. Set it in Render as `ADMIN_IDS` before using administrator commands.
 
-**Security:** do not reuse credentials committed to the old public source. Rotate the Telegram token with BotFather and create a new OpenRouter API key, then store both only in Render Environment. Never commit `.env` or real credentials.
+**Security:** the Telegram bot token was embedded in the old public source and remains in Git history. Revoke it with BotFather and use the replacement only in Render Environment. The current source reads `API_KEY` from the environment; reuse your OpenRouter key only if it has never been exposed. Never commit `.env` or real credentials.
 
 ## Commands
 
