@@ -146,9 +146,9 @@ def st(cid):
 def _clean_training_text(value):
     text = str(value or "").strip()
     secret_patterns = (
-        r"(?i)\\b(?:gsk_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\\b",
-        r"\\b\\d{8,12}:[A-Za-z0-9_-]{25,}\\b",
-        r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\\s\\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
+        r"(?i)\b(?:gsk_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b",
+        r"\b\d{8,12}:[A-Za-z0-9_-]{25,}\b",
+        r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----",
     )
     for pattern in secret_patterns:
         text = re.sub(pattern, "[REDACTED_SECRET]", text)
@@ -168,7 +168,7 @@ def add_hax_training_example(chat_id):
     prompt, answer = _clean_training_text(prompt), _clean_training_text(answer)
     if not prompt or not answer:
         raise ValueError("السؤال أو الإجابة فارغان بعد التنقية.")
-    fingerprint = hashlib.sha256((prompt + "\\0" + answer).encode("utf-8")).hexdigest()
+    fingerprint = hashlib.sha256((prompt + "\0" + answer).encode("utf-8")).hexdigest()
     count = 0
     if os.path.isfile(TRAINING_DATASET_F):
         with open(TRAINING_DATASET_F, "r", encoding="utf-8") as stream:
@@ -190,7 +190,7 @@ def add_hax_training_example(chat_id):
         ]
     }
     with open(TRAINING_DATASET_F, "a", encoding="utf-8") as stream:
-        stream.write(json.dumps(record, ensure_ascii=False) + "\\n")
+        stream.write(json.dumps(record, ensure_ascii=False) + "\n")
     return True, count + 1
 
 def hax_training_count():
