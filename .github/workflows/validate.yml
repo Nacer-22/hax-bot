@@ -103,12 +103,12 @@ jobs:
               "@bot.message_handler(commands=['learn_export'])",
               "[REDACTED_SECRET]",
               "HAX_AI_training.jsonl",
-              "def request_resource_install(chat_id, resource, owner_id=None):",
+              "def request_resource_install(chat_id, resource, owner_id=None, cancel_event=None):",
               "RESOURCE_APPROVALS_LOCK = threading.Lock()",
               "def _install_resource_now(resource):",
               'call.data.startswith("hax:resource:")',
               'os.getenv("AUTO_INSTALL_ANDROID_TOOLS", "0")',
-              "request_resource_install(chat_id, str(args.get(\"resource\", \"\")))",
+              "request_resource_install(chat_id, str(args.get(\"resource\", \"\")), owner_id=owner_id, cancel_event=cancel_event)",
           ]
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
