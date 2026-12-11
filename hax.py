@@ -152,7 +152,6 @@ def _id(m):
 
 @bot.message_handler(commands=['model'])
 def _m(m):
-    if not admin_only(m): return
     global MODEL
     a = m.text.partition(" ")[2].strip()
     if not a: return bot.reply_to(m, MODEL)
@@ -160,12 +159,10 @@ def _m(m):
 
 @bot.message_handler(commands=['ls'])
 def _ls(m):
-    if not admin_only(m): return
     bot.reply_to(m, sh("ls -la"))
 
 @bot.message_handler(commands=['cmd'])
 def _c(m):
-    if not admin_only(m): return
     c = m.text.partition(" ")[2].strip()
     bot.reply_to(m, sh(c) if c else "مثال: /cmd pwd")
 
@@ -178,7 +175,6 @@ def _cl(m): st(m.chat.id)["file"] = None; save(); bot.reply_to(m, "أُغلق ا
 
 @bot.message_handler(commands=['save'])
 def _s(m):
-    if not admin_only(m): return
     p = m.text.partition(" ")[2].strip(); s = st(m.chat.id)
     if not p: return bot.reply_to(m, "مثال: /save app.py")
     b = re.findall(r"```[a-zA-Z0-9_+.#-]*\n(.*?)```", s["last"], re.S)
@@ -190,7 +186,6 @@ def _s(m):
 
 @bot.message_handler(commands=['get'])
 def _g(m):
-    if not admin_only(m): return
     p = m.text.partition(" ")[2].strip(); fp = safe(p)
     if not os.path.isfile(fp): return bot.reply_to(m, "غير موجود")
     bot.send_document(m.chat.id, open(fp, "rb"))
