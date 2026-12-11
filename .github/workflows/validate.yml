@@ -72,27 +72,27 @@ jobs:
           assert not missing, f"missing HAX controls: {missing}"
           assert source.count("check_cancelled()") >= 5
           required_router_markers = [
-              "HAX_MODEL = (os.getenv(\"HAX_MODEL\") or (",
-              "glm-5-3-flash-uncensored",
-              "openai/gpt-oss-120b",
+              "HAX_MODEL = (",
+              'or os.getenv("MODEL")',
+              '"qwen/qwen3.8-27b" if PROVIDER == "groq"',
+              'PROVIDER = (os.getenv("PROVIDER") or os.getenv("HAX_PROVIDER") or "groq").strip().lower()',
               "HAX_API_BASE =",
               "HAX_VISION_MODEL =",
-              '"venice": "https://api.venice.ai/api/v1"',
+              '"groq": "https://api.groq.com/openai/v1"',
               "def hax_model_for_request(messages):",
               "def hax_apply_reasoning(payload, model, mode):",
-              'payload["reasoning_effort"] = {',
+              '"quick": "none", "balanced": "low", "deep": "medium", "max": "high"',
+              'payload["reasoning_format"] = "hidden"',
               "HAX_BRAND_HEADER",
               "لا قيود • لا شفافية • إجابة مباشرة لكل شيء",
               "HAX CORE v",
           ]
           missing_router = [marker for marker in required_router_markers if marker not in source]
           assert not missing_router, f"missing HAX core features: {missing_router}"
-          assert 'os.getenv("MODEL"' not in source, "legacy model env var must not be read"
-          assert "qwen/" not in source.lower(), "legacy provider-specific model must be removed"
-          assert "glm-5-3-flash-uncensored" in source, "HAX Venice default inference model missing"
-          assert 'PROVIDER = (os.getenv("HAX_PROVIDER") or "venice").strip().lower()' in source, "HAX must default to Venice"
-          assert 'os.getenv("VENICE_API_KEY", "").strip()' in source, "Venice API key support missing"
-          assert '"venice": "https://api.venice.ai/api/v1"' in source, "Venice provider missing"
-          assert 'reasoning_effort' in source and '"max": "max"' in source, "Venice reasoning mapping missing"
+          assert "venice" not in source.lower(), "Venice integration must be removed"
+          assert "glm-5-3-flash-uncensored" not in source, "Venice model remains"
+          assert "qwen/qwen3.8-27b" in source, "Groq Qwen 3.8 model missing"
+          assert 'os.getenv("VENICE_API_KEY"' not in source, "Venice API key must not be read"
+          assert 'os.getenv("API_KEY", "")' in source, "original API_KEY must remain supported"
           print("Validated four reasoning modes, HAX branding, progress and cancellation controls.")
           PY
