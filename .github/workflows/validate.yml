@@ -45,7 +45,7 @@ jobs:
       - name: Validate HAX reasoning and task controls
         run: |
           python - <<'PY'
-          import ast, pathlib, re, urllib, ipaddress, socket
+          import ast, pathlib, re, urllib.parse, ipaddress, socket
           from html.parser import HTMLParser
           source = pathlib.Path("hax.py").read_text(encoding="utf-8")
           tree = ast.parse(source)
