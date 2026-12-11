@@ -1275,7 +1275,11 @@ def say(chat, txt, mid=None):
 def send_answer_with_notice(chat, answer, mid=None):
     sent = say(chat, answer, mid)
     # Keep the notice as a separate final Telegram message beneath the answer.
-    bot.send_message(chat, HAX_RESPONSE_NOTICE)
+    try:
+        bot.send_message(chat, HAX_RESPONSE_NOTICE)
+    except Exception as exc:
+        # A temporary Telegram delivery issue must not turn a completed answer into an error.
+        print("[telegram] Could not send response disclaimer:", str(exc)[:200], flush=True)
     return sent
 
 def main_keyboard():
