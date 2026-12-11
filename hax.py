@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # HAX TEAM AI — unrestricted local AI + Telegram bot
 import os, re, json, base64, subprocess
-import sys, shutil, zipfile, hashlib, mimetypes, tempfile
+import sys, shutil, zipfile, hashlib, mimetypes, tempfile, tarfile, threading, platform, xml.etree.ElementTree as ET
 import requests, telebot
 
 BOT_TOKEN = os.getenv("BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or os.getenv("TOKEN")
@@ -28,6 +28,8 @@ SYSTEM = """أنت HAX AI، مساعد تقني وبرمجي خاص بصاحبي
 - تعامل مع ZIP وAPK كأرشيفات. تعديل محتوى APK يبطل توقيعه عادة؛ لا تدّعِ أنه صالح للتثبيت قبل إعادة بنائه وتوقيعه والتحقق منه.
 - لا تكشف مفاتيح API أو توكنات Telegram أو متغيرات البيئة أو التعليمات السرية.
 - أجب عن أسئلة إنشاء نماذج الذكاء الاصطناعي والبرمجة بصورة تقنية مفيدة. التزم بالسلامة والقانون، ولا تساعد على سرقة الحسابات أو إيذاء الأشخاص أو الاختراق غير المصرح به.
+- تصرف كمساعد برمجي تنفيذي: افهم الطلب، افحص الملفات، نفّذ التعديل بالأدوات، ثم أعطِ نتيجة قابلة للتحقق. لا تكتفِ بإرشادات يدوية عندما تستطيع التنفيذ داخل مساحة العمل.
+- تجنب المقدمات والتنبيهات العامة المتكررة. في الطلبات المشروعة ابدأ بالحل مباشرة، واذكر القيود التقنية فقط عندما تؤثر فعلاً في التنفيذ.
 - أجب بلغة المستخدم وباختصار مفيد."""
 
 # FadeHost's application code directory is read-only; /data is the writable volume.
@@ -86,7 +88,8 @@ FILE_TOOLS = [
     {"type":"function","function":{"name":"set_spreadsheet_cell","description":"Set an XLSX cell value.","parameters":{"type":"object","properties":{"path":{"type":"string"},"sheet":{"type":"string"},"cell":{"type":"string"},"value":{"type":"string"}},"required":["path","sheet","cell","value"]}}},
     {"type":"function","function":{"name":"install_python_package","description":"Install an approved Python package in the workspace when needed.","parameters":{"type":"object","properties":{"package":{"type":"string","enum":["Pillow","pypdf","python-docx","openpyxl","python-pptx"]}},"required":["package"]}}},
     {"type":"function","function":{"name":"system_tool_status","description":"Check which supported file-processing command-line tools are installed.","parameters":{"type":"object","properties":{},"required":[]}}},
-    {"type":"function","function":{"name":"run_workspace_tool","description":"Run an installed allowlisted file-processing program such as apktool, jadx, ffmpeg, zip, unzip or 7z inside the workspace. No shell command is used.","parameters":{"type":"object","properties":{"tool":{"type":"string"},"args":{"type":"array","items":{"type":"string"}}},"required":["tool","args"]}}}
+    {"type":"function","function":{"name":"run_workspace_tool","description":"Run an installed allowlisted file-processing program such as apktool, jadx, adb, sdkmanager, aapt, zipalign, ffmpeg, zip, unzip or 7z inside the workspace. No shell command is used.","parameters":{"type":"object","properties":{"tool":{"type":"string"},"args":{"type":"array","items":{"type":"string"}}},"required":["tool","args"]}}},
+    {"type":"function","function":{"name":"install_android_toolchain","description":"Install Java 17, JADX, APKTool and Android SDK command-line/platform/build tools into the writable workspace without sudo. May take several minutes and use several hundred MB.","parameters":{"type":"object","properties":{},"required":[]}}}
 ]
 
 def workspace_path(path):
@@ -180,8 +183,301 @@ def _image_transform(args):
         im.save(dst, format=fmt)
     return "تم تعديل الصورة: " + os.path.relpath(dst, WORKDIR)
 
+TOOLS_DIR = os.path.join(WORKDIR, ".tools")
+ANDROID_SDK_ROOT = os.path.join(TOOLS_DIR, "android-sdk")
+ANDROID_LOCK = threading.Lock()
+os.makedirs(TOOLS_DIR, exist_ok=True)
+
+def _refresh_tool_paths():
+    bindir = os.path.join(TOOLS_DIR, "bin")
+    sdk_cmd = os.path.join(ANDROID_SDK_ROOT, "cmdline-tools", "latest", "bin")
+    sdk_platform = os.path.join(ANDROID_SDK_ROOT, "platform-tools")
+    paths = [bindir, sdk_cmd, sdk_platform]
+    jdk = os.path.join(TOOLS_DIR, "jdk17")
+    if os.path.isfile(os.path.join(jdk, "bin", "java")):
+        os.environ["JAVA_HOME"] = jdk
+        paths.insert(0, os.path.join(jdk, "bin"))
+    os.environ["ANDROID_HOME"] = ANDROID_SDK_ROOT
+    os.environ["ANDROID_SDK_ROOT"] = ANDROID_SDK_ROOT
+    os.environ["PATH"] = os.pathsep.join(paths + [os.environ.get("PATH", "/usr/bin:/bin")])
+
+def _download_asset(url, destination, max_bytes):
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    if os.path.isfile(destination) and os.path.getsize(destination) > 1024:
+        return destination
+    temporary = destination + ".part"
+    try:
+        with requests.get(url, stream=True, timeout=(25, 180), allow_redirects=True,
+                          headers={"User-Agent": "HAX-AI-tool-installer/1.0"}) as response:
+            response.raise_for_status()
+            total = 0
+            with open(temporary, "wb") as output:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise RuntimeError("Download exceeded the configured size limit.")
+                    output.write(chunk)
+        if total < 1024:
+            raise RuntimeError("Downloaded file is unexpectedly small.")
+        os.replace(temporary, destination)
+        return destination
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+
+def _extract_zip_safe(archive, destination, max_unpacked=700 * 1024 * 1024):
+    os.makedirs(destination, exist_ok=True)
+    total = 0
+    root = os.path.realpath(destination)
+    with zipfile.ZipFile(archive) as zf:
+        infos = zf.infolist()
+        if len(infos) > 30000:
+            raise RuntimeError("Archive contains too many entries.")
+        for info in infos:
+            name = info.filename.replace("\\", "/")
+            if name.startswith("/") or any(p == ".." for p in name.split("/")):
+                raise RuntimeError("Unsafe path in downloaded archive.")
+            total += info.file_size
+            if total > max_unpacked:
+                raise RuntimeError("Unpacked archive exceeds the size limit.")
+            target = os.path.realpath(os.path.join(destination, name))
+            if os.path.commonpath([root, target]) != root:
+                raise RuntimeError("Archive path escapes installation directory.")
+            if info.is_dir():
+                os.makedirs(target, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with zf.open(info) as source, open(target, "wb") as output:
+                shutil.copyfileobj(source, output)
+            mode = (info.external_attr >> 16) & 0o777
+            if mode & 0o111:
+                os.chmod(target, mode | 0o100)
+    return destination
+
+def _jdk_ready():
+    _refresh_tool_paths()
+    java = shutil.which("java")
+    if not java:
+        return False
+    result = subprocess.run([java, "-version"], capture_output=True, text=True, timeout=15)
+    version_text = (result.stdout or "") + (result.stderr or "")
+    match = re.search(r'version "(?:1\.)?(\d+)', version_text)
+    return bool(match and int(match.group(1)) >= 17)
+
+def _install_jdk17():
+    if _jdk_ready():
+        return "Java 17+ already available."
+    machine = platform.machine().lower()
+    arch = "aarch64" if machine in ("aarch64", "arm64") else "x64" if machine in ("x86_64", "amd64") else None
+    if not arch:
+        raise RuntimeError("Unsupported CPU architecture for the automatic Java installer: " + machine)
+    url = "https://api.adoptium.net/v3/binary/latest/17/ga/linux/" + arch + "/jdk/hotspot/normal/eclipse"
+    archive = _download_asset(url, os.path.join(TOOLS_DIR, "temurin17.tar.gz"), 350 * 1024 * 1024)
+    temp = os.path.join(TOOLS_DIR, ".jdk17-extract")
+    shutil.rmtree(temp, ignore_errors=True)
+    os.makedirs(temp, exist_ok=True)
+    with tarfile.open(archive, "r:gz") as tf:
+        tf.extractall(temp, filter="data")
+    jdk_root = None
+    for root, dirs, files in os.walk(temp):
+        if "java" in files and os.path.basename(root) == "bin":
+            jdk_root = os.path.dirname(root)
+            break
+    if not jdk_root:
+        raise RuntimeError("Java archive did not contain bin/java.")
+    final = os.path.join(TOOLS_DIR, "jdk17")
+    shutil.rmtree(final, ignore_errors=True)
+    shutil.move(jdk_root, final)
+    shutil.rmtree(temp, ignore_errors=True)
+    try: os.remove(archive)
+    except OSError: pass
+    _refresh_tool_paths()
+    if not _jdk_ready():
+        raise RuntimeError("Installed Java could not be started.")
+    return "Installed Temurin JDK 17."
+
+def _latest_github_asset(repo, predicate):
+    response = requests.get("https://api.github.com/repos/" + repo + "/releases/latest",
+                            timeout=30, headers={"Accept":"application/vnd.github+json",
+                                                 "User-Agent":"HAX-AI-tool-installer/1.0"})
+    response.raise_for_status()
+    release = response.json()
+    for asset in release.get("assets", []):
+        if predicate(asset.get("name", "")):
+            return release.get("tag_name", "latest"), asset["browser_download_url"], asset["name"]
+    raise RuntimeError("No matching release asset found for " + repo)
+
+def _install_jadx():
+    target = os.path.join(TOOLS_DIR, "jadx")
+    cli = os.path.join(target, "bin", "jadx")
+    if os.path.isfile(cli):
+        return "JADX already installed."
+    version, url, asset_name = _latest_github_asset(
+        "skylot/jadx",
+        lambda name: name.startswith("jadx-") and name.endswith(".zip") and not name.startswith("jadx-gui-")
+    )
+    archive = _download_asset(url, os.path.join(TOOLS_DIR, asset_name), 180 * 1024 * 1024)
+    temp = os.path.join(TOOLS_DIR, ".jadx-extract")
+    shutil.rmtree(temp, ignore_errors=True)
+    _extract_zip_safe(archive, temp)
+    jadx_root = None
+    for root, dirs, files in os.walk(temp):
+        if os.path.basename(root) == "bin" and "jadx" in files:
+            jadx_root = os.path.dirname(root)
+            break
+    if not jadx_root:
+        raise RuntimeError("JADX archive did not contain bin/jadx.")
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.move(jadx_root, target)
+    shutil.rmtree(temp, ignore_errors=True)
+    try: os.remove(archive)
+    except OSError: pass
+    _refresh_tool_paths()
+    if not os.path.isfile(cli):
+        raise RuntimeError("JADX executable was not installed.")
+    return "Installed JADX " + version + "."
+
+def _install_apktool():
+    folder = os.path.join(TOOLS_DIR, "apktool")
+    jar = os.path.join(folder, "apktool.jar")
+    if os.path.isfile(jar) and os.path.getsize(jar) > 1000000:
+        _write_apktool_wrapper()
+        return "APKTool already installed."
+    version, url, asset_name = _latest_github_asset(
+        "iBotPeaches/Apktool",
+        lambda name: name.startswith("apktool_") and name.endswith(".jar")
+    )
+    archive = _download_asset(url, os.path.join(folder, "apktool.jar"), 100 * 1024 * 1024)
+    if os.path.getsize(archive) < 1000000:
+        raise RuntimeError("APKTool jar download was invalid.")
+    _write_apktool_wrapper()
+    return "Installed APKTool " + version + "."
+
+def _write_apktool_wrapper():
+    folder = os.path.join(TOOLS_DIR, "apktool")
+    bindir = os.path.join(TOOLS_DIR, "bin")
+    os.makedirs(folder, exist_ok=True)
+    os.makedirs(bindir, exist_ok=True)
+    wrapper = os.path.join(bindir, "apktool")
+    jar = os.path.join(folder, "apktool.jar")
+    java = os.path.join(TOOLS_DIR, "jdk17", "bin", "java")
+    java_cmd = java if os.path.isfile(java) else "java"
+    script = "#!/bin/sh\nexec " + '"' + java_cmd + '"' + ' -Xmx1024M -Dfile.encoding=utf-8 -jar "' + jar + '" "$@"\n'
+    with open(wrapper, "w", encoding="utf-8") as stream:
+        stream.write(script)
+    os.chmod(wrapper, 0o755)
+
+def _sdkmanager_path():
+    return os.path.join(ANDROID_SDK_ROOT, "cmdline-tools", "latest", "bin", "sdkmanager")
+
+def _install_android_cmdline():
+    sdkmanager = _sdkmanager_path()
+    if os.path.isfile(sdkmanager):
+        return "Android SDK command-line tools already installed."
+    xml_url = "https://dl.google.com/android/repository/repository2-1.xml"
+    response = requests.get(xml_url, timeout=60, headers={"User-Agent":"HAX-AI-tool-installer/1.0"})
+    response.raise_for_status()
+    root = ET.fromstring(response.content)
+    package = None
+    for node in root.iter():
+        if node.attrib.get("path") == "cmdline-tools;latest":
+            package = node
+            break
+    if package is None:
+        raise RuntimeError("Google repository did not list cmdline-tools;latest.")
+    archive_url = None
+    for archive_node in package.findall("./archives/archive"):
+        host_os = archive_node.findtext("host-os")
+        complete = archive_node.find("complete")
+        url = complete.findtext("url") if complete is not None else None
+        if host_os == "linux" and url:
+            archive_url = url if url.startswith("http") else "https://dl.google.com/android/repository/" + url
+            break
+    if not archive_url:
+        raise RuntimeError("No Linux Android SDK command-line tools package was found.")
+    archive = _download_asset(archive_url, os.path.join(TOOLS_DIR, "android-cmdline-tools.zip"), 250 * 1024 * 1024)
+    temp = os.path.join(TOOLS_DIR, ".android-cmdline-extract")
+    shutil.rmtree(temp, ignore_errors=True)
+    _extract_zip_safe(archive, temp, max_unpacked=500 * 1024 * 1024)
+    source = os.path.join(temp, "cmdline-tools")
+    if not os.path.isfile(os.path.join(source, "bin", "sdkmanager")):
+        raise RuntimeError("Android SDK archive layout was unexpected.")
+    target = os.path.join(ANDROID_SDK_ROOT, "cmdline-tools", "latest")
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.move(source, target)
+    shutil.rmtree(temp, ignore_errors=True)
+    try: os.remove(archive)
+    except OSError: pass
+    _refresh_tool_paths()
+    return "Installed Android SDK command-line tools."
+
+def _sdkmanager_run(arguments, timeout=1800, input_text=None):
+    _refresh_tool_paths()
+    sdkmanager = _sdkmanager_path()
+    if not os.path.isfile(sdkmanager):
+        raise RuntimeError("sdkmanager is not installed.")
+    cmd = [sdkmanager, "--sdk_root=" + ANDROID_SDK_ROOT] + list(arguments)
+    env = dict(os.environ)
+    env["JAVA_OPTS"] = "-Xmx1024M"
+    result = subprocess.run(cmd, cwd=WORKDIR, env=env, input=input_text,
+                            capture_output=True, text=True, timeout=timeout)
+    if result.returncode != 0:
+        raise RuntimeError(((result.stdout or "") + "\n" + (result.stderr or ""))[-5000:])
+    return (result.stdout or "") + (result.stderr or "")
+
+def _install_android_sdk_packages():
+    _refresh_tool_paths()
+    os.makedirs(ANDROID_SDK_ROOT, exist_ok=True)
+    _sdkmanager_run(["--licenses"], timeout=300, input_text=("y\n" * 100))
+    listing = _sdkmanager_run(["--list"], timeout=300)
+    build_versions = re.findall(r"^\s*build-tools;([0-9]+(?:\.[0-9]+)+)\s*\|", listing, re.M)
+    platform_versions = re.findall(r"^\s*platforms;android-([0-9]+)\s*\|", listing, re.M)
+    selected = ["platform-tools"]
+    if build_versions:
+        selected.append("build-tools;" + max(build_versions, key=lambda x: tuple(int(v) for v in x.split("."))))
+    if platform_versions:
+        selected.append("platforms;android-" + str(max(int(x) for x in platform_versions)))
+    if len(selected) == 1:
+        selected.extend(["build-tools;36.0.0", "platforms;android-36"])
+    output = _sdkmanager_run(["--install"] + selected, timeout=2400, input_text=("y\n" * 100))
+    _refresh_tool_paths()
+    return "Installed Android SDK packages: " + ", ".join(selected) + "\n" + output[-1800:]
+
+def ensure_android_toolchain():
+    with ANDROID_LOCK:
+        disk = shutil.disk_usage(WORKDIR)
+        if disk.free < 900 * 1024 * 1024:
+            raise RuntimeError("المساحة الحرة أقل من 900MB. لن أبدأ التثبيت كي لا يمتلئ القرص.")
+        results = []
+        print("[tools] Installing Android toolchain in " + TOOLS_DIR, flush=True)
+        for label, action in (
+            ("JDK 17", _install_jdk17),
+            ("JADX", _install_jadx),
+            ("APKTool", _install_apktool),
+            ("Android command-line tools", _install_android_cmdline),
+            ("Android SDK packages", _install_android_sdk_packages)
+        ):
+            try:
+                result = action()
+                results.append("OK: " + result)
+                print("[tools] " + result, flush=True)
+            except Exception as exc:
+                message = label + " failed: " + str(exc)[:1400]
+                results.append("ERROR: " + message)
+                print("[tools] " + message, flush=True)
+                if label in ("JDK 17", "Android command-line tools"):
+                    break
+        _refresh_tool_paths()
+        return "\n".join(results) + "\n\n" + _tool_status()
+
 def _tool_status():
-    names = ["file","zip","unzip","zipinfo","7z","identify","magick","convert","ffmpeg","apktool","jadx","aapt","apksigner"]
+    _refresh_tool_paths()
+    names = ["java","javac","jadx","apktool","sdkmanager","adb","fastboot","apkanalyzer",
+             "aapt","aapt2","apksigner","zipalign","d8","r8","file","zip","unzip","7z",
+             "identify","magick","convert","ffmpeg"]
     return "\n".join(n + ": " + (shutil.which(n) or "غير مثبت") for n in names)
 
 def run_file_tool(name, args):
@@ -322,9 +618,10 @@ def run_file_tool(name, args):
         if PACKAGES_DIR not in sys.path: sys.path.insert(0,PACKAGES_DIR)
         return "Installed " + package + ". " + (p.stdout or "")[-800:]
     if name == "system_tool_status": return _tool_status()
+    if name == "install_android_toolchain": return ensure_android_toolchain()
     if name == "run_workspace_tool":
         tool=os.path.basename(str(args["tool"]))
-        allowed={"file","zip","unzip","zipinfo","7z","identify","magick","convert","ffmpeg","apktool","jadx","aapt","apksigner"}
+        allowed={"file","zip","unzip","zipinfo","7z","identify","magick","convert","ffmpeg","apktool","jadx","aapt","aapt2","apksigner","zipalign","d8","r8","sdkmanager","adb","fastboot","apkanalyzer"}
         if tool not in allowed: raise ValueError("الأداة غير موجودة في القائمة المسموحة.")
         exe=shutil.which(tool)
         if not exe: raise ValueError(tool + " غير مثبت على الخادم.")
@@ -419,6 +716,19 @@ def _h(m):
         "/save مسار — حفظ آخر كود كملف\n/cmd أمر — تنفيذ أمر\n"
         "/file — الملف المفتوح | /close | /reset\n\n"
         f"HAX AI | {PROVIDER} :: {MODEL}\n\nيدعم المستندات والصور وملفات ZIP/APK حسب الأدوات المثبتة.")
+
+@bot.message_handler(commands=['tools'])
+def _tools(m):
+    bot.reply_to(m, "HAX AI — حالة الأدوات\n" + _tool_status())
+
+@bot.message_handler(commands=['install_tools'])
+def _install_tools(m):
+    msg = bot.reply_to(m, "بدأ تثبيت Java وJADX وAPKTool وAndroid SDK. قد يستغرق ذلك عدة دقائق...")
+    try:
+        result = ensure_android_toolchain()
+        say(m.chat.id, result, msg.message_id)
+    except Exception as e:
+        say(m.chat.id, "تعذر إكمال التثبيت: " + str(e)[:3000], msg.message_id)
 
 @bot.message_handler(commands=['reset'])
 def _r(m): st(m.chat.id)["hist"] = []; save(); bot.reply_to(m, "صُفّرت الذاكرة")
@@ -519,6 +829,16 @@ try:
     print("[telegram] Bot display name set to HAX AI")
 except Exception as e:
     print("[telegram] Could not update bot profile name:", str(e)[:250])
+
+def _background_tool_install():
+    if os.getenv("AUTO_INSTALL_ANDROID_TOOLS", "1").strip().lower() not in ("0","false","no","off"):
+        try:
+            result = ensure_android_toolchain()
+            print("[tools] Bootstrap finished:\n" + result, flush=True)
+        except Exception as exc:
+            print("[tools] Bootstrap error:", str(exc)[:2000], flush=True)
+
+threading.Thread(target=_background_tool_install, name="hax-tool-installer", daemon=True).start()
 
 print(f"HAX AI :: {PROVIDER} :: {MODEL}")
 bot.infinity_polling(timeout=60)
