@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# HAX.AI — unrestricted local AI + Telegram bot
+# HAX.AI — custom AI assistant with Telegram workspace tools
 import os, re, json, base64, subprocess
 import sys, shutil, zipfile, hashlib, mimetypes, tempfile, tarfile, threading, platform, xml.etree.ElementTree as ET
 import requests, telebot
