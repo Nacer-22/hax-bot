@@ -91,6 +91,10 @@ jobs:
               "def search_keyboard():",
               "def _search(m):",
               "def _settings(m):",
+              "تعامل مع الأسئلة العميقة والبحثية والتحليلية",
+              "الأسئلة المضللة أو المحمّلة بافتراضات",
+              "في البحث المتعمق",
+              "عدة استعلامات مركّزة",
               '"name":"web_search"',
               'state["search_mode"] = mode',
               "HAX CORE v",
@@ -122,10 +126,19 @@ jobs:
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
-          assert 'HAX_ENGINE_VERSION = "2.3"' in source
+          assert 'HAX_ENGINE_VERSION = "2.4"' in source
           assert "HAX_RESPONSE_NOTICE = (" in source
           assert "def send_answer_with_notice(chat, answer, mid=None):" in source
           assert "send_answer_with_notice(m.chat.id, out, status.message_id)" in source
+          notice_node = assigned.get("HAX_RESPONSE_NOTICE")
+          assert notice_node is not None, "disclaimer constant missing"
+          notice = ast.literal_eval(notice_node)
+          assert len(notice) <= 300, f"disclaimer should remain concise, got {len(notice)} chars"
+          assert "ليست ضماناً للصحة" in notice
+          assert "يتحمل المستخدم مسؤولية" in notice
+          assert "لا تمثل بالضرورة رأي صاحب المشروع" in notice
+          assert "لا يجوز استبعادها قانوناً" in notice
+          assert "bot.send_message(chat, HAX_RESPONSE_NOTICE)" in source
           assert "سيضيف HAX إشعاراً منفصلاً بعد اكتمال كل إجابة" in source
           assert '"name":"web_search"' in source
           # Exercise result and page parsing without making network requests.
