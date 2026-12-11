@@ -122,7 +122,11 @@ jobs:
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
-          assert 'HAX_ENGINE_VERSION = "2.2"' in source
+          assert 'HAX_ENGINE_VERSION = "2.3"' in source
+          assert "HAX_RESPONSE_NOTICE = (" in source
+          assert "def send_answer_with_notice(chat, answer, mid=None):" in source
+          assert "send_answer_with_notice(m.chat.id, out, status.message_id)" in source
+          assert "سيضيف HAX إشعاراً منفصلاً بعد اكتمال كل إجابة" in source
           assert '"name":"web_search"' in source
           # Exercise result and page parsing without making network requests.
           parser_nodes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in {"_DDGSearchParser", "_SearchPageParser"}]
@@ -139,5 +143,7 @@ jobs:
           assert "Source text" in " ".join(page.parts)
           assert "ignore me" not in " ".join(page.parts)
           assert namespace["_is_public_http_url"]("http://127.0.0.1") is False
-          print("Validated reasoning modes, smart search parsers, safe URL checks, honest answers, Telegram UX and task controls.")
+          assert "لا تستخدم الرفض العام" in source
+          assert "لا تجعل عدم اليقين سبباً لرفض السؤال كله" in source
+          print("Validated direct-answer prompt, automatic disclaimer, smart search parsers, URL safety, Telegram UX and task controls.")
           PY
