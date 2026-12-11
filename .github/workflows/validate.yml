@@ -76,7 +76,6 @@ jobs:
               'or os.getenv("MODEL")',
               '"qwen/qwen3.8-27b" if PROVIDER == "groq"',
               'PROVIDER = (os.getenv("PROVIDER") or "groq").strip().lower()',
-              "HAX_API_BASE =",
               "HAX_VISION_MODEL =",
               '"groq": "https://api.groq.com/openai/v1"',
               "def hax_model_for_request(messages):",
