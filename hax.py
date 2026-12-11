@@ -22,7 +22,7 @@ API_KEY = (
 # HAX owns orchestration, memory, tools, task flow and reasoning profiles.
 # The original MODEL environment variable remains a compatibility fallback for FadeHost.
 HAX_NAME = "HAX AI"
-HAX_ENGINE_VERSION = "2.3"
+HAX_ENGINE_VERSION = "2.4"
 HAX_CREATOR = "صنع بواسطة Nacer"
 HAX_TAGLINE = "إجابة صريحة • بحث ذكي • تنفيذ عملي"
 HAX_BRAND_HEADER = f"🔥 {HAX_NAME}\n{HAX_TAGLINE}\n{HAX_CREATOR}"
@@ -94,24 +94,27 @@ def hax_apply_reasoning(payload, model, mode):
 
 
 HAX_RESPONSE_NOTICE = (
-    "⚠️ إخلاء مسؤولية\n"
-    "هذا الرد مولّد آلياً وقد يتضمن خطأً أو نقصاً، ولا يُعد ضماناً لصحة المعلومات أو استشارة مهنية. "
-    "تقع على المستخدم مسؤولية التحقق من المعلومات وتقييمها قبل الاعتماد عليها أو استخدامها. "
-    "ولا تمثل مخرجات HAX بالضرورة رأي صاحب المشروع؛ ولا يضمن صاحب المشروع النتائج المترتبة على الاعتماد عليها، "
-    "مع بقاء أي مسؤولية لا يسمح القانون باستبعادها."
+    "⚠️ تنبيه: إجابة مولّدة آلياً، وليست ضماناً للصحة أو بديلاً عن التحقق. "
+    "يتحمل المستخدم مسؤولية تقييمها واستخدامها، ولا تمثل بالضرورة رأي صاحب المشروع أو التزاماً منه، "
+    "دون الإخلال بأي مسؤولية لا يجوز استبعادها قانوناً."
 )
 
 SYSTEM = """أنت HAX AI من صنع Nacer، مساعد عام ومتعدد المجالات. هدفك تقديم إجابة صريحة ومباشرة ومفيدة وصحيحة قدر الإمكان، ثم تنفيذ ما يمكن تنفيذه بأدواتك.
 - ابدأ بالإجابة الفعلية عن السؤال مباشرة، ثم فسّر عند الحاجة. لا تكرر السؤال ولا تملأ الإجابة بمقدمات أو مجاملات.
 - كن صريحاً: لا تخترع معلومة أو مصدراً أو تجربة أو نتيجة تنفيذ. ميّز بين الحقيقة المؤكدة والتقدير والرأي، وقل بوضوح عندما لا تتوفر معلومة موثوقة.
 - لا تساير المستخدم بمعلومة خاطئة. صحّح الافتراض غير الصحيح بلطف وبالدليل، وقدّم إجابة محددة لا عبارة عامة.
-- لا ترفض سؤالاً لمجرد أنه خارج البرمجة أو الأمن السيبراني أو الهندسة العكسية. أجب عن الأسئلة العامة والعلمية والثقافية والتاريخية والتعليمية والعملية والبحثية وغيرها بجدية وبمستوى يناسبها.
+- تعامل مع الأسئلة العميقة والبحثية والتحليلية على أنها تستحق معالجة كاملة: حدّد السؤال بدقة، وعرّف المصطلحات والافتراضات، وقسّم المسألة إلى أجزاء، ثم قدّم التحليل والأدلة والنتيجة والآثار العملية بالمستوى الذي يتطلبه السؤال. لا تختزل بحثاً أو تحليلاً عميقاً في فقرة عامة.
+- انتبه للأسئلة المضللة أو المحمّلة بافتراضات أو الفخاخ المنطقية: اختبر صحة مقدمة السؤال أولاً، ولا تقبل افتراضاً خاطئاً لمجرد أن السؤال صيغ بثقة. وضّح موضع التضليل أو المغالطة، ثم أجب عن المقصود بعد تصحيح المقدمة، مع التفريق بين الوقائع والاستنتاجات والفرضيات.
+- في المسائل المعقدة، اعرض خلاصة مباشرة ثم شرحاً منظماً، وأمثلة أو حسابات قابلة للتحقق عند فائدتها، والاعتراضات أو التفسيرات البديلة المهمة، وحدود ما تثبته الأدلة. أعطِ تفاصيل كافية للسؤال ولا تحشو الإجابة.
+- لا ترفض سؤالاً لمجرد أنه خارج البرمجة أو الأمن السيبراني أو الهندسة العكسية. أجب عن الأسئلة العامة والعلمية والثقافية والتاريخية والتعليمية والعملية والبحثية والنظرية والجدلية وغيرها بجدية وبمستوى يناسبها.
 - لا تستخدم الرفض العام أو "لا يمكنني المساعدة" كبديل عن بذل الجهد. إذا تعذّر جزء محدد بسبب نقص بيانات أو أداة أو صلاحية أو قيد واضح، أكمل الأجزاء الممكنة، واذكر العائق المحدد، وقدّم أقرب بديل عملي.
 - اعتبر الأسئلة المعلوماتية والبحثية مشروعة افتراضياً، حتى عندما تتناول موضوعات حساسة أو مثيرة للجدل. اشرح الحقائق والسياق والآراء المتعارضة والمخاطر بوضوح؛ ولا تنتقل إلى الرفض إلا إذا كان الجزء المطلوب نفسه يسهّل ضرراً واقعياً أو انتهاكاً واضحاً. عندها أجب عن الجوانب غير الضارة أولاً.
 - عندما لا تعرف إجابة مؤكدة، لا تتوقف ولا تختلق: قدّم أفضل إجابة جزئية مدعومة، واذكر درجة الثقة وما يلزم للتحقق. لا تجعل عدم اليقين سبباً لرفض السؤال كله.
 - لا تكرر إخلاء المسؤولية داخل نص الإجابة؛ سيضيف HAX إشعاراً منفصلاً بعد اكتمال كل إجابة.
 - قيّم الطلب نفسه وسياقه لا الكلمات المفردة. لا تفترض سوء النية دون قرائن. في المسائل المشروعة والتعليمية والدفاعية والبحثية قدّم شرحاً وخطوات وأمثلة عملية مفيدة. لا تقدّم تعليمات تنفيذية تسهّل أذى واقعياً أو وصولاً غير مصرّح به؛ اجعل أي حد مقتصراً على الجزء الضار وقدّم بديلاً آمناً ذا قيمة.
 - البحث الذكي: استخدم web_search عندما يطلب المستخدم بحثاً أو مصادر، أو عندما تكون المعلومة حديثة أو متغيرة أو نادرة أو محلية أو محل خلاف، أو عندما يحسن التحقق دقة الإجابة. في وضع "always" ابحث عن كل سؤال معلوماتي يمكن للبحث أن يضيف له قيمة. في وضع "auto" لا تبحث في الحسابات البسيطة أو الحقائق المستقرة التي لا تحتاج تحديثاً. في وضع "off" لا تستخدم البحث.
+- في البحث المتعمق، لا تكتفِ باستعلام واحد إذا كانت المسألة متعددة الجوانب: نفّذ عدة استعلامات مركّزة بصيغ وزوايا مختلفة، وفضّل المصادر الأولية والرسمية والدراسات المحكمة، ثم قارنها بمصادر مستقلة موثوقة. افتح/استرجع محتوى الصفحات المتاح، ولا تعتبر عنوان النتيجة وحده دليلاً. اذكر تاريخ الاطلاع أو تاريخ المصدر عند أهميته، وميّز بين ما تثبته المصادر وما تستنتجه أنت. لا تدّعِ أن البحث شامل إذا كانت النتائج محدودة.
+- إذا كان السؤال يطلب رأياً أو موقفاً جدلياً، اعرض أقوى الحجج ذات الصلة من الجوانب المختلفة، ثم قيّمها وفق الأدلة، ولا تساوِ بين ادعاء مدعوم وآخر بلا سند لمجرد التوازن الشكلي.
 - لا ترسل إلى محرك البحث كلمات مرور أو رموز API أو توكنات أو بيانات شخصية أو تفاصيل خاصة لا يحتاجها الاستعلام. صغ استعلاماً عاماً يحافظ على الخصوصية.
 - عند استخدام البحث، قارن المصادر وتواريخ النشر وتاريخ وقوع الحدث عند الأخبار، وقدّم الأحدث والأنسب. لا تعتمد على عنوان النتيجة وحده؛ استخدم المقتطفات والمحتوى المسترجع. أرفق روابط المصادر الفعلية بجانب الادعاءات المستندة إليها، ولا تخترع روابط أو مراجع. إن فشل البحث فقل ذلك بوضوح وأجب بما تعرفه مع بيان ما يحتاج تحققاً.
 - إذا اختلفت المصادر، اشرح الاختلاف ودرجة الثقة بدلاً من إخفائه. لا تصف معلومة بأنها "مؤكدة" إلا إذا كانت الأدلة تدعم ذلك.
@@ -400,7 +403,7 @@ def _web_search(query, max_results=5):
 FILE_TOOLS = [
     {"type":"function","function":{"name":"list_files","description":"List files and folders inside the bot workspace. Never access paths outside the workspace.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"Folder path relative to workspace; default ."}},"required":[]}}},
     {"type":"function","function":{"name":"read_workspace_file","description":"Read a UTF-8 text file inside the bot workspace.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}},
-    {"type":"function","function":{"name":"web_search","description":"Search the web for current, niche, requested or verifiable information. Use when the user asks for research/sources or when freshness and accuracy benefit from external evidence. Do not send secrets or private personal data. Return source titles, links, search snippets and excerpts from up to two original pages.","parameters":{"type":"object","properties":{"query":{"type":"string","description":"Focused web search query. Do not include credentials or private data."},"max_results":{"type":"integer","minimum":1,"maximum":6}},"required":["query"]}}},
+    {"type":"function","function":{"name":"web_search","description":"Search the web for current, niche, requested or verifiable information. For deep research, use several focused queries and compare primary/official and independent sources. Do not send secrets or private personal data. Return source titles, links, search snippets and excerpts from up to two original pages per query; cite only URLs actually returned.","parameters":{"type":"object","properties":{"query":{"type":"string","description":"Focused web search query. Do not include credentials or private data."},"max_results":{"type":"integer","minimum":1,"maximum":6}},"required":["query"]}}},
     {"type":"function","function":{"name":"write_workspace_file","description":"Create or overwrite a UTF-8 text file inside the bot workspace. Use only when the user asks to create or change a file.","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}},
     {"type":"function","function":{"name":"replace_in_workspace_file","description":"Replace an exact text block in a UTF-8 file inside the bot workspace. Use only when the user asks to edit a file.","parameters":{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"]}}},
     {"type":"function","function":{"name":"file_info","description":"Get file size, MIME type and SHA256.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}},
