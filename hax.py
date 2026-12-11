@@ -7,8 +7,15 @@ import requests, telebot
 BOT_TOKEN = os.getenv("BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or os.getenv("TOKEN")
 if not BOT_TOKEN:
     raise RuntimeError("Set TELEGRAM_BOT_TOKEN in the hosting environment.")
-PROVIDER  = os.getenv("PROVIDER", "groq").lower()
-API_KEY   = os.getenv("HAX_API_KEY") or os.getenv("API_KEY", "")
+# HAX uses Venice as its inference backend by default; legacy PROVIDER/Groq settings are ignored.
+PROVIDER = (os.getenv("HAX_PROVIDER") or "venice").strip().lower()
+if PROVIDER not in ("venice", "groq", "openrouter", "ollama"):
+    raise RuntimeError("Unsupported HAX_PROVIDER: " + PROVIDER)
+API_KEY = (
+    os.getenv("VENICE_API_KEY", "").strip()
+    if PROVIDER == "venice"
+    else (os.getenv("HAX_API_KEY") or os.getenv("API_KEY", "")).strip()
+)
 # HAX owns orchestration, memory, tools, task flow and reasoning profiles.
 # The previous generic model variable is intentionally no longer read.
 HAX_NAME = "HAX AI"
@@ -136,7 +143,11 @@ def st(cid):
 
 def api(path, payload=None, method="POST"):
     h = {"Content-Type": "application/json"}
-    if API_KEY: h["Authorization"] = "Bearer " + API_KEY
+    if not API_KEY:
+        if PROVIDER == "venice":
+            raise RuntimeError("أضف VENICE_API_KEY في Environment Variables لتشغيل محرك HAX على Venice.")
+        raise RuntimeError("مفتاح API غير مضبوط للمحرك الحالي.")
+    h["Authorization"] = "Bearer " + API_KEY
     if PROVIDER == "openrouter":
         h["HTTP-Referer"] = "https://t.me/HAX_TEAM_aiBOT"; h["X-Title"] = "HAX AI"
     r = requests.request(method, BASE + path, headers=h, json=payload, timeout=600)
