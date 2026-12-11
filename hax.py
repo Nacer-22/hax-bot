@@ -383,6 +383,7 @@ def content(text, s):
     if f["kind"] == "image":
         prompt = (text or "حلّل الصورة") + "\nمسار نسخة الصورة داخل مساحة العمل: " + f.get("path", "")
         return [{"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": f"data:{f['mime']};base64,{f['b64']}"}}]
     if f.get("kind") == "binary":
         return f"[ملف مرفوع: {f['name']} | مساره: {f['path']} | الحجم: {f.get('size',0)} bytes]\nهذا ملف ثنائي. استخدم file_info أو أدوات ZIP/APK المناسبة. طلب المستخدم: {text}"
     return f"[الملف: {f['name']} | المسار: {f.get('path','')}]\n---\n{f.get('text','')[:MAX_CHARS]}\n---\n{text}"
