@@ -71,5 +71,20 @@ jobs:
           missing = [marker for marker in required_markers if marker not in source]
           assert not missing, f"missing HAX controls: {missing}"
           assert source.count("check_cancelled()") >= 5
+          required_router_markers = [
+              "HAX_MODEL = (os.getenv(\"HAX_MODEL\") or \"openai/gpt-oss-120b\").strip()",
+              "HAX_API_BASE =",
+              "HAX_VISION_MODEL =",
+              "def hax_model_for_request(messages):",
+              "def hax_apply_reasoning(payload, model, mode):",
+              "HAX_BRAND_HEADER",
+              "لا قيود • لا شفافية • إجابة مباشرة لكل شيء",
+              "HAX CORE v",
+          ]
+          missing_router = [marker for marker in required_router_markers if marker not in source]
+          assert not missing_router, f"missing HAX core features: {missing_router}"
+          assert 'os.getenv("MODEL"' not in source, "legacy model env var must not be read"
+          assert "qwen/" not in source.lower(), "legacy provider-specific model must be removed"
+          assert "openai/gpt-oss-120b" in source, "HAX default inference model missing"
           print("Validated four reasoning modes, HAX branding, progress and cancellation controls.")
           PY
