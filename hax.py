@@ -8,7 +8,7 @@ BOT_TOKEN = os.getenv("BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or os.gete
 if not BOT_TOKEN:
     raise RuntimeError("Set TELEGRAM_BOT_TOKEN in the hosting environment.")
 # Restore the original Groq configuration; legacy FadeHost variables remain supported.
-PROVIDER = (os.getenv("PROVIDER") or os.getenv("HAX_PROVIDER") or "groq").strip().lower()
+PROVIDER = (os.getenv("PROVIDER") or "groq").strip().lower()
 if PROVIDER not in ("groq", "openrouter", "ollama"):
     raise RuntimeError("Unsupported HAX provider: " + PROVIDER)
 API_KEY = (
@@ -17,7 +17,7 @@ API_KEY = (
     or os.getenv("API_KEY", "")
 ).strip()
 # HAX owns orchestration, memory, tools, task flow and reasoning profiles.
-# The previous generic model variable is intentionally no longer read.
+# The original MODEL environment variable remains a compatibility fallback for FadeHost.
 HAX_NAME = "HAX AI"
 HAX_ENGINE_VERSION = "2.0"
 HAX_CREATOR = "صنع بواسطة Nacer"
@@ -1033,7 +1033,7 @@ def _engine(m):
         f"HAX CORE v{HAX_ENGINE_VERSION}\n"
         "إدارة المحادثات: HAX\nتنسيق الأدوات والمهام: HAX\n"
         f"محرك النص الحالي: {HAX_MODEL}\n"
-        f"محرك الرؤية: {HAX_VISION_MODEL or ('مدمج مع Qwen 3.8' if PROVIDER == 'groq' and HAX_MODEL == 'qwen/qwen3.8-27b' else 'غير مضبوط')}\\n"
+        f"محرك الرؤية: {HAX_VISION_MODEL or ('مدمج مع Qwen 3.8' if PROVIDER == 'groq' and HAX_MODEL == 'qwen/qwen3.8-27b' else 'غير مضبوط')}\n"
         f"بوابة HAX: {HAX_API_BASE or BASE}\n"
         f"مزود الاستدلال: {PROVIDER}"
     )
