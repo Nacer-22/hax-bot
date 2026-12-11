@@ -93,5 +93,18 @@ jobs:
           assert "qwen/qwen3.8-27b" in source, "Groq Qwen 3.8 model missing"
           assert 'os.getenv("VENICE_API_KEY"' not in source, "Venice API key must not be read"
           assert 'os.getenv("API_KEY", "")' in source, "original API_KEY must remain supported"
+          training_markers = [
+              'TRAINING_DATASET_F = os.path.join(WORKDIR, "hax_training.jsonl")',
+              "def _clean_training_text(value):",
+              "def add_hax_training_example(chat_id):",
+              "def hax_training_count():",
+              "@bot.message_handler(commands=['learn_last'])",
+              "@bot.message_handler(commands=['learn_status'])",
+              "@bot.message_handler(commands=['learn_export'])",
+              "[REDACTED_SECRET]",
+              "HAX_AI_training.jsonl",
+          ]
+          missing_training = [marker for marker in training_markers if marker not in source]
+          assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           print("Validated four reasoning modes, HAX branding, progress and cancellation controls.")
           PY
