@@ -42,3 +42,34 @@ jobs:
           json.dumps(tools)
           print(f"Validated {len(names)} tool schemas.")
           PY
+      - name: Validate HAX reasoning and task controls
+        run: |
+          python - <<'PY'
+          import ast, pathlib
+          source = pathlib.Path("hax.py").read_text(encoding="utf-8")
+          tree = ast.parse(source)
+          assigned = {}
+          for node in tree.body:
+              if isinstance(node, ast.Assign):
+                  for target in node.targets:
+                      if isinstance(target, ast.Name):
+                          assigned[target.id] = node.value
+          modes = ast.literal_eval(assigned["REASONING_MODES"])
+          assert set(modes) == {"quick", "balanced", "deep", "max"}
+          assert modes["max"]["effort"] == "high"
+          assert modes["max"]["steps"] > modes["deep"]["steps"]
+          required_markers = [
+              "def _think(m):",
+              "def _stop(m):",
+              "def _hax_callbacks(call):",
+              'callback_data="hax:stop"',
+              'reasoning_format"] = "hidden"',
+              "cancel_event=cancel_event",
+              "bot.set_my_name(\\"HAX AI\\")",
+              "HAX AI by Nacer",
+          ]
+          missing = [marker for marker in required_markers if marker not in source]
+          assert not missing, f"missing HAX controls: {missing}"
+          assert source.count("check_cancelled()") >= 5
+          print("Validated four reasoning modes, HAX branding, progress and cancellation controls.")
+          PY
