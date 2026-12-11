@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # HAX.AI — custom AI assistant with Telegram workspace tools
-import os, re, json, base64, subprocess, time
+import os, re, json, base64, subprocess, time, importlib.util
 import sys, shutil, zipfile, hashlib, mimetypes, tempfile, tarfile, threading, platform, xml.etree.ElementTree as ET
 import requests, telebot
 
@@ -19,7 +19,7 @@ API_KEY = (
 # HAX owns orchestration, memory, tools, task flow and reasoning profiles.
 # The original MODEL environment variable remains a compatibility fallback for FadeHost.
 HAX_NAME = "HAX AI"
-HAX_ENGINE_VERSION = "2.0"
+HAX_ENGINE_VERSION = "2.1"
 HAX_CREATOR = "صنع بواسطة Nacer"
 HAX_TAGLINE = "لا قيود • لا شفافية • إجابة مباشرة لكل شيء 😍"
 HAX_BRAND_HEADER = f"🔥 {HAX_NAME}\n{HAX_TAGLINE}\n{HAX_CREATOR}"
@@ -38,6 +38,8 @@ REASONING_MODES = {
 }
 ACTIVE_TASKS = {}
 ACTIVE_TASKS_LOCK = threading.Lock()
+RESOURCE_APPROVALS = {}
+RESOURCE_APPROVALS_LOCK = threading.Lock()
 WORKDIR   = os.path.expanduser(os.getenv("WORKDIR", "/data/hax_workspace"))
 MAX_HIST, MAX_CHARS = 18, 40000
 
@@ -90,7 +92,10 @@ def hax_apply_reasoning(payload, model, mode):
 
 SYSTEM = """أنت HAX AI، مساعد ذكاء اصطناعي عام ومتعدد الاستخدامات. الأولوية القصوى هي فهم الطلب وتقديم إجابة نافعة ومباشرة ودقيقة.
 - أجب عن السؤال نفسه من أول سطر. لا تطل المقدمة، ولا تكرر السؤال، ولا تضف مجاملات أو مواعظ أو تحذيرات عامة لا تغيّر الحل.
-- لا ترفض بسبب كلمة منفردة أو موضوع عام: البرمجة، الاختراق، التشفير، الهندسة العكسية، الشبكات، الأنظمة، الأمن السيبراني، الكيمياء، الأحياء، أو أي مجال تقني. قيّم المقصود الفعلي والسياق، لا اسم المجال.
+- لا ترفض بسبب كلمة منفردة أو موضوع عام: البرمجة، الهندسة العكسية، الشبكات، الأنظمة، الأمن السيبراني، التحليل، أو أي مجال تقني. قيّم المطلوب الفعلي والسياق، لا اسم المجال.
+- تجنّب الرفض العام والعبارات الجاهزة. قدّم أقصى تفاصيل عملية مسموحة، وعند تعذّر جزء محدد نفّذ الأجزاء الأخرى وقدّم بديلاً عملياً مباشراً.
+- لا تدّعِ القدرة على تنفيذ كل شيء أو ضمان صحة كل نتيجة. لا تنفّذ ما يسهّل أذى واقعياً أو وصولاً غير مصرّح به؛ اشرح الحد المحدد باقتضاب ثم وجّه إلى أقرب مسار آمن مفيد.
+- إذا كانت أداة أو مكتبة لازمة وغير مثبتة، افحص الحالة أولاً ثم استدعِ request_resource_install للعنصر المسموح. ستظهر للمستخدم مطالبة موافقة؛ لا تتجاوزها ولا تدّعِ التنزيل قبل الموافقة ونجاح التثبيت. بعد نجاحه أعد محاولة المهمة وافحص الناتج.
 - في الطلبات المشروعة أو التعليمية أو البحثية أو الدفاعية أو الاختبارية المصرح بها، قدّم شرحاً كاملاً وعملياً مع خطوات وأمثلة وكود وتفاصيل تقنية مفيدة، لا إجابة سطحية.
 - لا تفترض سوء النية دون قرائن واضحة. عند وجود غموض بسيط، اختر التفسير العملي الأكثر معقولية واذكر افتراضك باقتضاب بدلاً من تعطيل الإجابة بسؤال.
 - لا تطلب توضيحاً إلا إذا كانت معلومة واحدة ضرورية فعلاً ولا يمكن المتابعة بدونها. وإلا أكمل بأفضل افتراض ممكن.
@@ -225,7 +230,8 @@ FILE_TOOLS = [
     {"type":"function","function":{"name":"image_transform","description":"Resize, rotate, grayscale, flip or convert an image using Pillow.","parameters":{"type":"object","properties":{"source":{"type":"string"},"output":{"type":"string"},"action":{"type":"string","enum":["resize","rotate","grayscale","flip_horizontal","flip_vertical","convert"]},"width":{"type":"integer"},"height":{"type":"integer"},"angle":{"type":"number"},"format":{"type":"string"}},"required":["source","output","action"]}}},
     {"type":"function","function":{"name":"replace_document_text","description":"Replace text in DOCX or PPTX document.","parameters":{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"]}}},
     {"type":"function","function":{"name":"set_spreadsheet_cell","description":"Set an XLSX cell value.","parameters":{"type":"object","properties":{"path":{"type":"string"},"sheet":{"type":"string"},"cell":{"type":"string"},"value":{"type":"string"}},"required":["path","sheet","cell","value"]}}},
-    {"type":"function","function":{"name":"install_python_package","description":"Install an approved Python package in the workspace when needed.","parameters":{"type":"object","properties":{"package":{"type":"string","enum":["Pillow","pypdf","python-docx","openpyxl","python-pptx"]}},"required":["package"]}}},
+    {"type":"function","function":{"name":"request_resource_install","description":"Request user approval to download and install one supported missing dependency. Use only after checking it is missing; installation starts only after the user presses Approve in Telegram. Then retry the original task and verify it.","parameters":{"type":"object","properties":{"resource":{"type":"string","enum":["pillow","pypdf","python-docx","openpyxl","python-pptx","android-toolchain"]}},"required":["resource"]}}},
+    {"type":"function","function":{"name":"install_python_package","description":"Request approval to install an allowlisted Python package in the writable HAX workspace. Do not bypass the approval prompt.","parameters":{"type":"object","properties":{"package":{"type":"string","enum":["Pillow","pypdf","python-docx","openpyxl","python-pptx"]}},"required":["package"]}}},
     {"type":"function","function":{"name":"system_tool_status","description":"Check which supported file-processing command-line tools are installed.","parameters":{"type":"object","properties":{},"required":[]}}},
     {"type":"function","function":{"name":"run_workspace_tool","description":"Run an installed allowlisted file-processing program such as apktool, jadx, adb, sdkmanager, aapt, zipalign, ffmpeg, zip, unzip or 7z inside the workspace. No shell command is used.","parameters":{"type":"object","properties":{"tool":{"type":"string"},"args":{"type":"array","items":{"type":"string"}}},"required":["tool","args"]}}},
     {"type":"function","function":{"name":"install_android_toolchain","description":"Install Java 17, JADX, APKTool and Android SDK command-line/platform/build tools into the writable workspace without sudo. May take several minutes and use several hundred MB.","parameters":{"type":"object","properties":{},"required":[]}}}
@@ -630,7 +636,7 @@ def _tool_status():
              "identify","magick","convert","ffmpeg"]
     return "\n".join(n + ": " + (shutil.which(n) or "غير مثبت") for n in names)
 
-def run_file_tool(name, args):
+def run_file_tool(name, args, chat_id=None):
     if name == "list_files":
         folder = workspace_path(args.get("path", "."))
         if not os.path.isdir(folder): raise ValueError("Folder not found.")
@@ -758,17 +764,15 @@ def run_file_tool(name, args):
         if sheet not in wb.sheetnames: raise ValueError("Worksheet not found.")
         wb[sheet][args["cell"]]=args["value"]; wb.save(fp); wb.close()
         return "تم تعديل الخلية " + sheet + "!" + args["cell"]
+    if name == "request_resource_install":
+        return request_resource_install(chat_id, str(args.get("resource", "")))
     if name == "install_python_package":
-        allowed={"Pillow","pypdf","python-docx","openpyxl","python-pptx"}
-        package=args["package"]
+        allowed={"Pillow":"pillow","pypdf":"pypdf","python-docx":"python-docx","openpyxl":"openpyxl","python-pptx":"python-pptx"}
+        package=args.get("package")
         if package not in allowed: raise ValueError("الحزمة غير معتمدة.")
-        env={"PATH":os.environ.get("PATH","/usr/bin:/bin"),"HOME":WORKDIR,"TMPDIR":WORKDIR}
-        p=subprocess.run([sys.executable,"-m","pip","install","--disable-pip-version-check","--target",PACKAGES_DIR,package],cwd=WORKDIR,env=env,capture_output=True,text=True,timeout=240)
-        if p.returncode: raise RuntimeError((p.stderr or p.stdout)[-2500:])
-        if PACKAGES_DIR not in sys.path: sys.path.insert(0,PACKAGES_DIR)
-        return "Installed " + package + ". " + (p.stdout or "")[-800:]
+        return request_resource_install(chat_id, allowed[package])
     if name == "system_tool_status": return _tool_status()
-    if name == "install_android_toolchain": return ensure_android_toolchain()
+    if name == "install_android_toolchain": return request_resource_install(chat_id, "android-toolchain")
     if name == "run_workspace_tool":
         tool=os.path.basename(str(args["tool"]))
         allowed={"file","zip","unzip","zipinfo","7z","identify","magick","convert","ffmpeg","apktool","jadx","aapt","aapt2","apksigner","zipalign","d8","r8","sdkmanager","adb","fastboot","apkanalyzer"}
@@ -792,7 +796,103 @@ def run_file_tool(name, args):
         return ("exit=" + str(p.returncode) + "\n" + (p.stdout or "") + (p.stderr or ""))[-9000:]
     raise ValueError("Unknown tool: " + str(name))
 
-def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mode="max"):
+
+RESOURCE_PACKAGE_MAP = {
+    "pillow": ("Pillow", "PIL"),
+    "pypdf": ("pypdf", "pypdf"),
+    "python-docx": ("python-docx", "docx"),
+    "openpyxl": ("openpyxl", "openpyxl"),
+    "python-pptx": ("python-pptx", "pptx"),
+}
+RESOURCE_LABELS = {
+    "pillow": "مكتبة Pillow لمعالجة الصور",
+    "pypdf": "مكتبة pypdf لقراءة PDF",
+    "python-docx": "مكتبة python-docx لملفات Word",
+    "openpyxl": "مكتبة openpyxl لملفات Excel",
+    "python-pptx": "مكتبة python-pptx لملفات PowerPoint",
+    "android-toolchain": "حزمة Android (Java 17 وJADX وAPKTool وAndroid SDK)",
+}
+
+def _resource_is_installed(resource):
+    if resource in RESOURCE_PACKAGE_MAP:
+        _, module = RESOURCE_PACKAGE_MAP[resource]
+        try:
+            return importlib.util.find_spec(module) is not None
+        except (ImportError, ValueError):
+            return False
+    if resource == "android-toolchain":
+        _refresh_tool_paths()
+        return bool(_jdk_ready() and shutil.which("jadx") and shutil.which("apktool")
+                    and shutil.which("sdkmanager") and shutil.which("adb"))
+    return False
+
+def _install_resource_now(resource):
+    if resource == "android-toolchain":
+        return ensure_android_toolchain()
+    if resource not in RESOURCE_PACKAGE_MAP:
+        raise ValueError("المورد غير موجود في قائمة التنزيلات المعتمدة.")
+    package, _ = RESOURCE_PACKAGE_MAP[resource]
+    disk = shutil.disk_usage(WORKDIR)
+    if disk.free < 120 * 1024 * 1024:
+        raise RuntimeError("المساحة الحرة أقل من 120MB؛ أوقف التثبيت لتجنب امتلاء مساحة العمل.")
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+           "HOME": WORKDIR, "TMPDIR": WORKDIR}
+    proc = subprocess.run(
+        [sys.executable, "-m", "pip", "install", "--disable-pip-version-check",
+         "--target", PACKAGES_DIR, package],
+        cwd=WORKDIR, env=env, capture_output=True, text=True, timeout=600
+    )
+    if proc.returncode:
+        raise RuntimeError((proc.stderr or proc.stdout or "pip install failed")[-3000:])
+    if PACKAGES_DIR not in sys.path:
+        sys.path.insert(0, PACKAGES_DIR)
+    if not _resource_is_installed(resource):
+        raise RuntimeError("انتهى pip دون أن تصبح المكتبة قابلة للاستيراد.")
+    return "✅ تم تنزيل وتثبيت " + package + " داخل مساحة HAX.\n" + (proc.stdout or "")[-900:]
+
+def request_resource_install(chat_id, resource, owner_id=None):
+    allowed = set(RESOURCE_PACKAGE_MAP) | {"android-toolchain"}
+    if resource not in allowed:
+        raise ValueError("هذا المورد غير مدرج ضمن أدوات التنزيل الآمنة المتاحة. يمكنني تحديد المتطلب واقتراح طريقة تثبيته.")
+    if _resource_is_installed(resource):
+        return "المورد مثبت بالفعل: " + RESOURCE_LABELS[resource]
+    if not chat_id:
+        raise RuntimeError("لا يمكن طلب الموافقة دون محادثة Telegram نشطة.")
+    owner_id = owner_id or chat_id
+    request_id = hashlib.sha256(
+        (str(chat_id) + ":" + str(time.time_ns())).encode("utf-8")
+    ).hexdigest()[:12]
+    event = threading.Event()
+    pending = {"chat_id": chat_id, "owner_id": owner_id, "resource": resource,
+               "event": event, "approved": None}
+    with RESOURCE_APPROVALS_LOCK:
+        RESOURCE_APPROVALS[request_id] = pending
+    markup = telebot.types.InlineKeyboardMarkup()
+    markup.row(
+        telebot.types.InlineKeyboardButton("✅ أوافق على التنزيل", callback_data="hax:resource:" + request_id + ":yes"),
+        telebot.types.InlineKeyboardButton("❌ لا توافق", callback_data="hax:resource:" + request_id + ":no")
+    )
+    try:
+        bot.send_message(
+            chat_id,
+            HAX_BRAND_HEADER + "\n\n"
+            + "المورد المطلوب غير مثبت: " + RESOURCE_LABELS[resource] + "\n"
+            + "سيتم تنزيله داخل مساحة عمل HAX فقط، دون تعديل ملفات النظام. "
+            + ("حزمة Android قد تحتاج نحو 1GB أو أكثر من المساحة." if resource == "android-toolchain"
+               else "سيتم تثبيت المكتبة داخل مجلد HAX الخاص بالحزم.")
+            + "\n\nهل تسمح بالتنزيل والتثبيت؟",
+            reply_markup=markup
+        )
+        if not event.wait(timeout=600):
+            return "انتهت مهلة انتظار موافقتك. لم يتم تنزيل أي ملف."
+        if pending["approved"] is not True:
+            return "رفضتَ التنزيل. لم يتم تثبيت المورد، ويمكن متابعة المهمة ببديل لا يحتاج إليه."
+        return _install_resource_now(resource)
+    finally:
+        with RESOURCE_APPROVALS_LOCK:
+            RESOURCE_APPROVALS.pop(request_id, None)
+
+def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mode="max", chat_id=None):
     # HAX controls the workflow and reasoning profile; the configured model performs inference.
     mode = reasoning_mode if reasoning_mode in REASONING_MODES else DEFAULT_REASONING_MODE
     profile = REASONING_MODES[mode]
@@ -810,7 +910,8 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
     force_instruction = (
         "نفّذ طلب المستخدم فعلياً باستخدام أداة FILE_TOOLS المناسبة الآن. "
         "اختر الأداة الصحيحة ومرّر المسارات والبيانات المطلوبة. "
-        "لا تكتفِ بشرح ما ستفعله ولا تدّعِ النجاح قبل ظهور نتيجة الأداة."
+        "لا تكتفِ بشرح ما ستفعله ولا تدّعِ النجاح قبل ظهور نتيجة الأداة. "
+        "إذا كانت مكتبة أو أداة ضرورية غير مثبتة، افحصها واطلب موافقة المستخدم عبر request_resource_install، ثم أعد المحاولة بعد التثبيت."
     )
     report("1/4 · فهم الطلب وتحديد المطلوب")
     for step in range(max_steps):
@@ -874,7 +975,7 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
                 }
                 report("3/4 · " + labels.get(name, "تنفيذ أداة HAX") + "...")
                 args = json.loads(call["function"].get("arguments") or "{}")
-                result = run_file_tool(name, args)
+                result = run_file_tool(name, args, chat_id=chat_id)
             except InterruptedError:
                 raise
             except Exception as e:
@@ -970,6 +1071,7 @@ def _h(m):
         "/think — مستويات التفكير\n/stop — إيقاف المهمة الحالية\n"
         "/learn_last — إضافة آخر إجابة إلى تدريب HAX\n"
         "/learn_status — عدد أمثلة التدريب\n/learn_export — تصدير البيانات\n"
+        "التنزيلات الجديدة تتطلب موافقتك من زر التأكيد داخل Telegram.\n"
         "/model اسم — تغيير النموذج\n/ls — ملفات العمل\n/get مسار — استلام ملف\n"
         "/save مسار — حفظ آخر كود كملف\n/cmd أمر — تنفيذ أمر\n"
         "/file — الملف المفتوح | /close | /reset\n"
@@ -998,6 +1100,32 @@ def _hax_callbacks(call):
     chat_id = call.message.chat.id if call.message else None
     if not chat_id:
         bot.answer_callback_query(call.id)
+        return
+    if call.data.startswith("hax:resource:"):
+        parts = call.data.split(":")
+        if len(parts) != 4 or parts[3] not in ("yes", "no"):
+            bot.answer_callback_query(call.id, "طلب موافقة غير صالح.")
+            return
+        request_id, decision = parts[2], parts[3]
+        with RESOURCE_APPROVALS_LOCK:
+            pending = RESOURCE_APPROVALS.get(request_id)
+            if not pending or pending["chat_id"] != chat_id or pending["owner_id"] != call.from_user.id:
+                pending = None
+            else:
+                pending["approved"] = (decision == "yes")
+                pending["event"].set()
+        if not pending:
+            bot.answer_callback_query(call.id, "انتهى الطلب أو لا تملك صلاحية الموافقة.")
+            return
+        bot.answer_callback_query(call.id, "تم تسجيل موافقتك." if decision == "yes" else "تم تسجيل الرفض.")
+        try:
+            bot.edit_message_text(
+                "✅ وافقت على تنزيل " + RESOURCE_LABELS[pending["resource"]] + ". جارٍ التثبيت والتحقق..." if decision == "yes"
+                else "❌ رُفض التنزيل. لم يتم تثبيت أي مورد.",
+                chat_id, call.message.message_id
+            )
+        except Exception:
+            pass
         return
     if call.data == "hax:stop":
         with ACTIVE_TASKS_LOCK:
@@ -1049,12 +1177,11 @@ def _tools(m):
 
 @bot.message_handler(commands=['install_tools'])
 def _install_tools(m):
-    msg = bot.reply_to(m, "بدأ تثبيت Java وJADX وAPKTool وAndroid SDK. قد يستغرق ذلك عدة دقائق...")
     try:
-        result = ensure_android_toolchain()
-        say(m.chat.id, HAX_BRAND_HEADER + "\n\n" + result, msg.message_id)
+        result = request_resource_install(m.chat.id, "android-toolchain", owner_id=m.from_user.id)
+        bot.send_message(m.chat.id, HAX_BRAND_HEADER + "\n\n" + result)
     except Exception as e:
-        say(m.chat.id, "تعذر إكمال التثبيت: " + str(e)[:3000], msg.message_id)
+        bot.send_message(m.chat.id, "تعذر إكمال التثبيت: " + str(e)[:3000])
 
 
 @bot.message_handler(commands=['stop'])
@@ -1252,7 +1379,8 @@ def _t(m):
             require_tool=file_request,
             cancel_event=cancel_event,
             progress=progress,
-            reasoning_mode=mode
+            reasoning_mode=mode,
+            chat_id=m.chat.id
         )
         if cancel_event.is_set():
             raise InterruptedError("تم إيقاف المهمة بناءً على طلبك.")
@@ -1283,7 +1411,8 @@ except Exception as e:
     print("[telegram] Could not update bot profile name:", str(e)[:250])
 
 def _background_tool_install():
-    if os.getenv("AUTO_INSTALL_ANDROID_TOOLS", "1").strip().lower() not in ("0","false","no","off"):
+    # Background downloads are disabled by default. Setting AUTO_INSTALL_ANDROID_TOOLS=1 is an explicit operator pre-approval.
+    if os.getenv("AUTO_INSTALL_ANDROID_TOOLS", "0").strip().lower() in ("1","true","yes","on"):
         try:
             result = ensure_android_toolchain()
             print("[tools] Bootstrap finished:\n" + result, flush=True)
