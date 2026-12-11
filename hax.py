@@ -110,10 +110,11 @@ def run_file_tool(name, args):
         return "Updated " + os.path.relpath(fp, WORKDIR)
     raise ValueError("Unknown tool.")
 
-def llm(msgs):
-    # Tool loop: the model can inspect and edit files in WORKDIR, but cannot access paths outside it.
+def llm(msgs, require_tool=False):
+    # Tool loop: file operations stay inside WORKDIR. Explicit file requests must call a real tool.
     for _ in range(8):
-        d = api("/chat/completions", {"model": MODEL, "messages": msgs, "tools": FILE_TOOLS, "tool_choice": "auto", "temperature": 0.7})
+        choice = "required" if require_tool else "auto"
+        d = api("/chat/completions", {"model": MODEL, "messages": msgs, "tools": FILE_TOOLS, "tool_choice": choice, "temperature": 0.3 if require_tool else 0.7})
         answer = d["choices"][0]["message"]
         calls = answer.get("tool_calls") or []
         if not calls:
@@ -249,7 +250,8 @@ def _t(m):
         msgs = [{"role": "system", "content": SYSTEM}]
         msgs += [{"role": x["role"], "content": x["content"]} for x in s["hist"][-MAX_HIST:]]
         msgs.append({"role": "user", "content": content(m.text, s)})
-        out = llm(msgs)
+        file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file)", m.text, re.I))
+        out = llm(msgs, require_tool=file_request)
         s["last"] = out
         s["hist"] += [{"role": "user", "content": m.text}, {"role": "assistant", "content": out}]
         save(); say(m.chat.id, out, mid)
