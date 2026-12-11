@@ -16,7 +16,9 @@ HAX_ENGINE_VERSION = "2.0"
 HAX_CREATOR = "صنع بواسطة Nacer"
 HAX_TAGLINE = "لا قيود • لا شفافية • إجابة مباشرة لكل شيء 😍"
 HAX_BRAND_HEADER = f"🔥 {HAX_NAME}\n{HAX_TAGLINE}\n{HAX_CREATOR}"
-HAX_MODEL = (os.getenv("HAX_MODEL") or "openai/gpt-oss-120b").strip()
+HAX_MODEL = (os.getenv("HAX_MODEL") or (
+    "glm-5-3-flash-uncensored" if PROVIDER == "venice" else "openai/gpt-oss-120b"
+)).strip()
 HAX_VISION_MODEL = (os.getenv("HAX_VISION_MODEL") or "").strip()
 HAX_API_BASE = (os.getenv("HAX_API_BASE") or "").strip().rstrip("/")
 DEFAULT_REASONING_MODE = "max"
@@ -33,7 +35,8 @@ MAX_HIST, MAX_CHARS = 18, 40000
 
 BASES = {"ollama": "http://127.0.0.1:11434/v1",
          "openrouter": "https://openrouter.ai/api/v1",
-         "groq": "https://api.groq.com/openai/v1"}
+         "groq": "https://api.groq.com/openai/v1",
+         "venice": "https://api.venice.ai/api/v1"}
 BASE = HAX_API_BASE or BASES.get(PROVIDER, BASES["openrouter"])
 
 def hax_has_image(messages):
@@ -48,13 +51,16 @@ def hax_has_image(messages):
 
 def hax_model_for_request(messages):
     if hax_has_image(messages):
-        if not HAX_VISION_MODEL:
-            raise RuntimeError(
-                "تحليل الصور يحتاج نموذج رؤية منفصلاً. اضبط HAX_VISION_MODEL "
-                "بنموذج متاح لحسابك مثل meta-models/muse-spark-open؛ "
-                "أو اطلب من HAX تنفيذ تعديل محلي للصورة مثل القص أو التدوير."
-            )
-        return HAX_VISION_MODEL
+        # Venice's GLM 5.3 Flash Uncensored accepts text + image_url inputs.
+        if PROVIDER == "venice" and HAX_MODEL == "glm-5-3-flash-uncensored":
+            return HAX_MODEL
+        if HAX_VISION_MODEL:
+            return HAX_VISION_MODEL
+        raise RuntimeError(
+            "محرك النص الحالي لا يستقبل الصور. اضبط HAX_VISION_MODEL "
+            "بنموذج رؤية متاح، أو اختر PROVIDER=venice مع "
+            "HAX_MODEL=glm-5-3-flash-uncensored."
+        )
     return HAX_MODEL
 
 def hax_apply_reasoning(payload, model, mode):
@@ -67,6 +73,11 @@ def hax_apply_reasoning(payload, model, mode):
         muse_effort = {"quick": "low", "balanced": "medium", "deep": "high", "max": "xhigh"}[mode]
         payload["reasoning_effort"] = muse_effort
         payload["reasoning_format"] = "hidden"
+    elif PROVIDER == "venice" and model == "glm-5-3-flash-uncensored":
+        # Venice GLM Uncensored accepts low/high/max; HAX maps its four UI levels.
+        payload["reasoning_effort"] = {
+            "quick": "low", "balanced": "low", "deep": "high", "max": "max"
+        }[mode]
     return payload
 
 
@@ -1012,7 +1023,7 @@ def _engine(m):
         f"HAX CORE v{HAX_ENGINE_VERSION}\n"
         "إدارة المحادثات: HAX\nتنسيق الأدوات والمهام: HAX\n"
         f"محرك النص الحالي: {HAX_MODEL}\n"
-        f"محرك الرؤية: {HAX_VISION_MODEL or 'غير مضبوط'}\n"
+        f"محرك الرؤية: {HAX_VISION_MODEL or ('مدمج مع محرك النص' if PROVIDER == 'venice' and HAX_MODEL == 'glm-5-3-flash-uncensored' else 'غير مضبوط')}\n"
         f"بوابة HAX: {HAX_API_BASE or BASE}\n"
         f"مزود الاستدلال: {PROVIDER}"
     )
