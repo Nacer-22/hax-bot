@@ -16,3 +16,29 @@ jobs:
           python-version: "3.13"
       - name: Compile bot
         run: python -m py_compile hax.py
+      - name: Validate tool registry
+        run: |
+          python - <<'PY'
+          import ast, json, pathlib
+          source = pathlib.Path("hax.py").read_text(encoding="utf-8")
+          tree = ast.parse(source)
+          node = next(n for n in tree.body if isinstance(n, ast.Assign)
+                      and any(isinstance(t, ast.Name) and t.id == "FILE_TOOLS" for t in n.targets))
+          tools = ast.literal_eval(node.value)
+          names = [item["function"]["name"] for item in tools]
+          assert len(names) == len(set(names)), "duplicate tool names"
+          required = {
+              "list_files", "read_workspace_file", "write_workspace_file",
+              "replace_in_workspace_file", "zip_list", "zip_extract",
+              "zip_create", "zip_replace_entry", "image_transform",
+              "install_android_toolchain", "run_workspace_tool"
+          }
+          missing = required - set(names)
+          assert not missing, f"missing tool definitions: {sorted(missing)}"
+          assert "def ensure_android_toolchain" in source
+          assert "def _install_jadx" in source
+          assert "def _install_apktool" in source
+          assert "def _install_android_cmdline" in source
+          json.dumps(tools)
+          print(f"Validated {len(names)} tool schemas.")
+          PY
