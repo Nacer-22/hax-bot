@@ -7,15 +7,15 @@ import requests, telebot
 BOT_TOKEN = os.getenv("BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or os.getenv("TOKEN")
 if not BOT_TOKEN:
     raise RuntimeError("Set TELEGRAM_BOT_TOKEN in the hosting environment.")
-# HAX uses Venice as its inference backend by default; legacy PROVIDER/Groq settings are ignored.
-PROVIDER = (os.getenv("HAX_PROVIDER") or "venice").strip().lower()
-if PROVIDER not in ("venice", "groq", "openrouter", "ollama"):
-    raise RuntimeError("Unsupported HAX_PROVIDER: " + PROVIDER)
+# Restore the original Groq configuration; legacy FadeHost variables remain supported.
+PROVIDER = (os.getenv("PROVIDER") or os.getenv("HAX_PROVIDER") or "groq").strip().lower()
+if PROVIDER not in ("groq", "openrouter", "ollama"):
+    raise RuntimeError("Unsupported HAX provider: " + PROVIDER)
 API_KEY = (
-    os.getenv("VENICE_API_KEY", "").strip()
-    if PROVIDER == "venice"
-    else (os.getenv("HAX_API_KEY") or os.getenv("API_KEY", "")).strip()
-)
+    os.getenv("HAX_API_KEY")
+    or os.getenv("GROQ_API_KEY")
+    or os.getenv("API_KEY", "")
+).strip()
 # HAX owns orchestration, memory, tools, task flow and reasoning profiles.
 # The previous generic model variable is intentionally no longer read.
 HAX_NAME = "HAX AI"
@@ -23,9 +23,11 @@ HAX_ENGINE_VERSION = "2.0"
 HAX_CREATOR = "صنع بواسطة Nacer"
 HAX_TAGLINE = "لا قيود • لا شفافية • إجابة مباشرة لكل شيء 😍"
 HAX_BRAND_HEADER = f"🔥 {HAX_NAME}\n{HAX_TAGLINE}\n{HAX_CREATOR}"
-HAX_MODEL = (os.getenv("HAX_MODEL") or (
-    "glm-5-3-flash-uncensored" if PROVIDER == "venice" else "openai/gpt-oss-120b"
-)).strip()
+HAX_MODEL = (
+    os.getenv("HAX_MODEL")
+    or os.getenv("MODEL")
+    or ("qwen/qwen3.8-27b" if PROVIDER == "groq" else "openai/gpt-oss-120b")
+).strip()
 HAX_VISION_MODEL = (os.getenv("HAX_VISION_MODEL") or "").strip()
 HAX_API_BASE = (os.getenv("HAX_API_BASE") or "").strip().rstrip("/")
 DEFAULT_REASONING_MODE = "max"
@@ -42,8 +44,7 @@ MAX_HIST, MAX_CHARS = 18, 40000
 
 BASES = {"ollama": "http://127.0.0.1:11434/v1",
          "openrouter": "https://openrouter.ai/api/v1",
-         "groq": "https://api.groq.com/openai/v1",
-         "venice": "https://api.venice.ai/api/v1"}
+         "groq": "https://api.groq.com/openai/v1"}
 BASE = HAX_API_BASE or BASES.get(PROVIDER, BASES["openrouter"])
 
 def hax_has_image(messages):
@@ -58,33 +59,33 @@ def hax_has_image(messages):
 
 def hax_model_for_request(messages):
     if hax_has_image(messages):
-        # Venice's GLM 5.3 Flash Uncensored accepts text + image_url inputs.
-        if PROVIDER == "venice" and HAX_MODEL == "glm-5-3-flash-uncensored":
+        # Qwen 3.8 on Groq supports image input and function calling.
+        if PROVIDER == "groq" and HAX_MODEL == "qwen/qwen3.8-27b":
             return HAX_MODEL
         if HAX_VISION_MODEL:
             return HAX_VISION_MODEL
         raise RuntimeError(
             "محرك النص الحالي لا يستقبل الصور. اضبط HAX_VISION_MODEL "
-            "بنموذج رؤية متاح، أو اختر PROVIDER=venice مع "
-            "HAX_MODEL=glm-5-3-flash-uncensored."
+            "بنموذج رؤية متاح، أو استخدم Qwen 3.8 على Groq."
         )
     return HAX_MODEL
 
 def hax_apply_reasoning(payload, model, mode):
     profile = REASONING_MODES[mode]
-    if PROVIDER == "groq" and model in ("openai/gpt-oss-120b", "openai/gpt-oss-20b"):
-        # GPT-OSS supports low/medium/high; keep its internal reasoning out of user output.
+    if PROVIDER == "groq" and model == "qwen/qwen3.8-27b":
+        # The highest Qwen effort maps to native xhigh reasoning on Groq.
+        payload["reasoning_effort"] = {
+            "quick": "none", "balanced": "low", "deep": "medium", "max": "high"
+        }[mode]
+        payload["reasoning_format"] = "hidden"
+    elif PROVIDER == "groq" and model in ("openai/gpt-oss-120b", "openai/gpt-oss-20b"):
         payload["reasoning_effort"] = profile["effort"]
         payload["include_reasoning"] = False
     elif PROVIDER == "groq" and model == "meta-models/muse-spark-open":
-        muse_effort = {"quick": "low", "balanced": "medium", "deep": "high", "max": "xhigh"}[mode]
-        payload["reasoning_effort"] = muse_effort
-        payload["reasoning_format"] = "hidden"
-    elif PROVIDER == "venice" and model == "glm-5-3-flash-uncensored":
-        # Venice GLM Uncensored accepts low/high/max; HAX maps its four UI levels.
         payload["reasoning_effort"] = {
-            "quick": "low", "balanced": "low", "deep": "high", "max": "max"
+            "quick": "low", "balanced": "medium", "deep": "high", "max": "xhigh"
         }[mode]
+        payload["reasoning_format"] = "hidden"
     return payload
 
 
@@ -144,9 +145,7 @@ def st(cid):
 def api(path, payload=None, method="POST"):
     h = {"Content-Type": "application/json"}
     if not API_KEY:
-        if PROVIDER == "venice":
-            raise RuntimeError("أضف VENICE_API_KEY في Environment Variables لتشغيل محرك HAX على Venice.")
-        raise RuntimeError("مفتاح API غير مضبوط للمحرك الحالي.")
+        raise RuntimeError("مفتاح API غير مضبوط. أضف API_KEY أو GROQ_API_KEY في إعدادات الاستضافة.")
     h["Authorization"] = "Bearer " + API_KEY
     if PROVIDER == "openrouter":
         h["HTTP-Referer"] = "https://t.me/HAX_TEAM_aiBOT"; h["X-Title"] = "HAX AI"
@@ -1034,7 +1033,7 @@ def _engine(m):
         f"HAX CORE v{HAX_ENGINE_VERSION}\n"
         "إدارة المحادثات: HAX\nتنسيق الأدوات والمهام: HAX\n"
         f"محرك النص الحالي: {HAX_MODEL}\n"
-        f"محرك الرؤية: {HAX_VISION_MODEL or ('مدمج مع محرك النص' if PROVIDER == 'venice' and HAX_MODEL == 'glm-5-3-flash-uncensored' else 'غير مضبوط')}\n"
+        f"محرك الرؤية: {HAX_VISION_MODEL or ('مدمج مع Qwen 3.8' if PROVIDER == 'groq' and HAX_MODEL == 'qwen/qwen3.8-27b' else 'غير مضبوط')}\\n"
         f"بوابة HAX: {HAX_API_BASE or BASE}\n"
         f"مزود الاستدلال: {PROVIDER}"
     )
