@@ -15,8 +15,14 @@ FEATURED_MODELS = [
 ]
 def resolve_workdir():
     configured = os.getenv("WORKDIR", "").strip()
-    candidates = ([os.path.expanduser(configured)] if configured else
-                  ["/data/hax_workspace", os.path.expanduser("~/hax_workspace")])
+    # Try the configured path first, but never let an obsolete/read-only
+    # WORKDIR setting prevent startup on hosts with a writable /data volume.
+    candidates = []
+    if configured:
+        candidates.append(os.path.expanduser(configured))
+    candidates.extend(["/data/hax_workspace", os.path.expanduser("~/hax_workspace")])
+    # Preserve order while avoiding duplicate attempts.
+    candidates = list(dict.fromkeys(candidates))
     errors = []
     for candidate in candidates:
         try:
