@@ -28,7 +28,7 @@ jobs:
           names = [item["function"]["name"] for item in tools]
           assert len(names) == len(set(names)), "duplicate tool names"
           required = {
-              "list_files", "read_workspace_file", "write_workspace_file",
+              "list_files", "read_workspace_file", "web_search", "write_workspace_file",
               "replace_in_workspace_file", "zip_list", "zip_extract",
               "zip_create", "zip_replace_entry", "image_transform",
               "install_android_toolchain", "run_workspace_tool"
@@ -83,7 +83,15 @@ jobs:
               '"quick": "none", "balanced": "low", "deep": "medium", "max": "high"',
               'payload["reasoning_format"] = "hidden"',
               "HAX_BRAND_HEADER",
-              "لا قيود • لا شفافية • إجابة مباشرة لكل شيء",
+              "إجابة صريحة • بحث ذكي • تنفيذ عملي",
+              "HAX_ENGINE_VERSION = \\"2.2\\"",
+              "def _web_search(query, max_results=5):",
+              "class _DDGSearchParser(HTMLParser):",
+              "def search_keyboard():",
+              "def _search(m):",
+              "def _settings(m):",
+              '"name":"web_search"',
+              'state["search_mode"] = mode',
               "HAX CORE v",
           ]
           missing_router = [marker for marker in required_router_markers if marker not in source]
@@ -112,5 +120,8 @@ jobs:
           ]
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
-          print("Validated four reasoning modes, HAX branding, progress and cancellation controls.")
+          assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
+          assert "HAX_ENGINE_VERSION = \\"2.2\\"" in source
+          assert "web_search" in names
+          print("Validated reasoning modes, honest-answer policy, smart search, Telegram UX, progress and cancellation controls.")
           PY
