@@ -199,7 +199,7 @@ def _refresh_tool_paths():
         build_tools = sorted(
             [os.path.join(build_tools_root, name) for name in os.listdir(build_tools_root)
              if os.path.isdir(os.path.join(build_tools_root, name))],
-            key=lambda path: tuple(int(x) if x.isdigit() else 0 for x in re.findall(r"\\d+", os.path.basename(path)))
+            key=lambda path: tuple(int(x) if x.isdigit() else 0 for x in re.findall(r"\d+", os.path.basename(path)))
         )
     paths = [bindir, jadx_bin, sdk_cmd, sdk_platform]
     if build_tools:
