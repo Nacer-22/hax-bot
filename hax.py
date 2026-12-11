@@ -477,6 +477,8 @@ def _d(m):
         mime = m.document.mime_type or mimetypes.guess_type(n)[0] or "application/octet-stream"
         if mime.startswith("image/") or n.lower().endswith((".png",".jpg",".jpeg",".webp",".bmp")):
             s["file"] = img(fp, mime)
+        elif n.lower().endswith((".zip",".apk",".aab",".jar",".7z",".rar")):
+            s["file"] = {"kind":"binary","name":original_name,"path":os.path.relpath(fp,WORKDIR),"size":len(data)}
         else:
             try:
                 extracted = read_file(fp, n)
