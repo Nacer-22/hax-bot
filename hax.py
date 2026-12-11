@@ -84,7 +84,7 @@ def run_file_tool(name, args):
         rows = []
         for entry in sorted(os.scandir(folder), key=lambda x: (not x.is_dir(follow_symlinks=False), x.name.lower()))[:200]:
             rows.append(("[DIR] " if entry.is_dir(follow_symlinks=False) else "[FILE] ") + entry.name)
-        return "\\n".join(rows) or "(empty folder)"
+        return "\n".join(rows) or "(empty folder)"
     if name == "read_workspace_file":
         fp = workspace_path(args["path"])
         if not os.path.isfile(fp): raise ValueError("File not found.")
