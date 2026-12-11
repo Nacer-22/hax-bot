@@ -23,7 +23,9 @@ For a connected repository, select the `stable-render` branch, keep
 - `MODEL`: defaults to `deepseek/deepseek-chat-v3.1`.
 - `WORKDIR`: optional. FadeHost defaults to `/data/hax_workspace`; the Render Blueprint sets `/var/data/hax_workspace`.
 
-**Security:** an older Telegram bot token was embedded in public source history. If it is still valid, revoke it with BotFather and use a new token only in your host's masked Environment Variables. Never commit `.env` or real credentials.\n\n**Important command access:** `/cmd` intentionally retains its original unrestricted behavior. Any Telegram account that can message this bot can run shell commands in its workspace. This is not limited to the owner and one friend; restricting access with a user-ID allowlist is strongly recommended before using the bot publicly.
+**Security:** an older Telegram bot token was embedded in public source history. If it is still valid, revoke it with BotFather and use a new token only in your host's masked Environment Variables. Never commit `.env` or real credentials.
+
+**Important command access:** `/cmd` intentionally retains its original unrestricted behavior. Any Telegram account that can message this bot can run shell commands in its workspace. This is not limited to the owner and one friend; restricting access with a user-ID allowlist is strongly recommended before using the bot publicly.
 
 ## Commands
 
