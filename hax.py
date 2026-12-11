@@ -230,8 +230,8 @@ FILE_TOOLS = [
     {"type":"function","function":{"name":"image_transform","description":"Resize, rotate, grayscale, flip or convert an image using Pillow.","parameters":{"type":"object","properties":{"source":{"type":"string"},"output":{"type":"string"},"action":{"type":"string","enum":["resize","rotate","grayscale","flip_horizontal","flip_vertical","convert"]},"width":{"type":"integer"},"height":{"type":"integer"},"angle":{"type":"number"},"format":{"type":"string"}},"required":["source","output","action"]}}},
     {"type":"function","function":{"name":"replace_document_text","description":"Replace text in DOCX or PPTX document.","parameters":{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"]}}},
     {"type":"function","function":{"name":"set_spreadsheet_cell","description":"Set an XLSX cell value.","parameters":{"type":"object","properties":{"path":{"type":"string"},"sheet":{"type":"string"},"cell":{"type":"string"},"value":{"type":"string"}},"required":["path","sheet","cell","value"]}}},
-    {"type":"function","function":{"name":"request_resource_install","description":"Request user approval to download and install one supported missing dependency. Use only after checking it is missing; installation starts only after the user presses Approve in Telegram. Then retry the original task and verify it.","parameters":{"type":"object","properties":{"resource":{"type":"string","enum":["pillow","pypdf","python-docx","openpyxl","python-pptx","android-toolchain"]}},"required":["resource"]}}},
-    {"type":"function","function":{"name":"install_python_package","description":"Request approval to install an allowlisted Python package in the writable HAX workspace. Do not bypass the approval prompt.","parameters":{"type":"object","properties":{"package":{"type":"string","enum":["Pillow","pypdf","python-docx","openpyxl","python-pptx"]}},"required":["package"]}}},
+    {"type":"function","function":{"name":"request_resource_install","description":"Request user approval to download and install one supported missing dependency. Use only after checking it is missing; installation starts only after the user presses Approve in Telegram. Then retry the original task and verify it.","parameters":{"type":"object","properties":{"resource":{"type":"string","enum":["pillow","pypdf","python-docx","openpyxl","python-pptx","numpy","pandas","scipy","matplotlib","beautifulsoup4","lxml","flask","fastapi","uvicorn","httpx","aiohttp","rich","pydantic","cryptography","pyyaml","python-dotenv","pytest","sqlalchemy","py7zr","qrcode","android-toolchain"]}},"required":["resource"]}}},
+    {"type":"function","function":{"name":"install_python_package","description":"Request approval to install an allowlisted Python package in the writable HAX workspace. Do not bypass the approval prompt.","parameters":{"type":"object","properties":{"package":{"type":"string","enum":["Pillow","pypdf","python-docx","openpyxl","python-pptx","numpy","pandas","scipy","matplotlib","beautifulsoup4","lxml","Flask","fastapi","uvicorn","httpx","aiohttp","rich","pydantic","cryptography","PyYAML","python-dotenv","pytest","SQLAlchemy","py7zr","qrcode[pil]"]}},"required":["package"]}}},
     {"type":"function","function":{"name":"system_tool_status","description":"Check which supported file-processing command-line tools are installed.","parameters":{"type":"object","properties":{},"required":[]}}},
     {"type":"function","function":{"name":"run_workspace_tool","description":"Run an installed allowlisted file-processing program such as apktool, jadx, adb, sdkmanager, aapt, zipalign, ffmpeg, zip, unzip or 7z inside the workspace. No shell command is used.","parameters":{"type":"object","properties":{"tool":{"type":"string"},"args":{"type":"array","items":{"type":"string"}}},"required":["tool","args"]}}},
     {"type":"function","function":{"name":"install_android_toolchain","description":"Install Java 17, JADX, APKTool and Android SDK command-line/platform/build tools into the writable workspace without sudo. May take several minutes and use several hundred MB.","parameters":{"type":"object","properties":{},"required":[]}}}
@@ -767,7 +767,7 @@ def run_file_tool(name, args, chat_id=None, owner_id=None, cancel_event=None):
     if name == "request_resource_install":
         return request_resource_install(chat_id, str(args.get("resource", "")), owner_id=owner_id, cancel_event=cancel_event)
     if name == "install_python_package":
-        allowed={"Pillow":"pillow","pypdf":"pypdf","python-docx":"python-docx","openpyxl":"openpyxl","python-pptx":"python-pptx"}
+        allowed={package:resource for resource,(package,module) in RESOURCE_PACKAGE_MAP.items()}
         package=args.get("package")
         if package not in allowed: raise ValueError("الحزمة غير معتمدة.")
         return request_resource_install(chat_id, allowed[package], owner_id=owner_id, cancel_event=cancel_event)
@@ -803,6 +803,26 @@ RESOURCE_PACKAGE_MAP = {
     "python-docx": ("python-docx", "docx"),
     "openpyxl": ("openpyxl", "openpyxl"),
     "python-pptx": ("python-pptx", "pptx"),
+    "numpy": ("numpy", "numpy"),
+    "pandas": ("pandas", "pandas"),
+    "scipy": ("scipy", "scipy"),
+    "matplotlib": ("matplotlib", "matplotlib"),
+    "beautifulsoup4": ("beautifulsoup4", "bs4"),
+    "lxml": ("lxml", "lxml"),
+    "flask": ("Flask", "flask"),
+    "fastapi": ("fastapi", "fastapi"),
+    "uvicorn": ("uvicorn", "uvicorn"),
+    "httpx": ("httpx", "httpx"),
+    "aiohttp": ("aiohttp", "aiohttp"),
+    "rich": ("rich", "rich"),
+    "pydantic": ("pydantic", "pydantic"),
+    "cryptography": ("cryptography", "cryptography"),
+    "pyyaml": ("PyYAML", "yaml"),
+    "python-dotenv": ("python-dotenv", "dotenv"),
+    "pytest": ("pytest", "pytest"),
+    "sqlalchemy": ("SQLAlchemy", "sqlalchemy"),
+    "py7zr": ("py7zr", "py7zr"),
+    "qrcode": ("qrcode[pil]", "qrcode"),
 }
 RESOURCE_LABELS = {
     "pillow": "مكتبة Pillow لمعالجة الصور",
@@ -810,6 +830,26 @@ RESOURCE_LABELS = {
     "python-docx": "مكتبة python-docx لملفات Word",
     "openpyxl": "مكتبة openpyxl لملفات Excel",
     "python-pptx": "مكتبة python-pptx لملفات PowerPoint",
+    "numpy": "مكتبة NumPy للحسابات العددية",
+    "pandas": "مكتبة Pandas لتحليل الجداول والبيانات",
+    "scipy": "مكتبة SciPy للحسابات العلمية",
+    "matplotlib": "مكتبة Matplotlib للرسوم البيانية",
+    "beautifulsoup4": "مكتبة BeautifulSoup لتحليل HTML",
+    "lxml": "مكتبة lxml لمعالجة XML وHTML",
+    "flask": "إطار Flask لتطبيقات الويب",
+    "fastapi": "إطار FastAPI لبناء واجهات API",
+    "uvicorn": "خادم Uvicorn لتطبيقات ASGI",
+    "httpx": "مكتبة HTTPX لطلبات الشبكة",
+    "aiohttp": "مكتبة aiohttp للاتصال غير المتزامن",
+    "rich": "مكتبة Rich لإخراج الطرفية",
+    "pydantic": "مكتبة Pydantic للتحقق من البيانات",
+    "cryptography": "مكتبة cryptography للتشفير",
+    "pyyaml": "مكتبة PyYAML لملفات YAML",
+    "python-dotenv": "مكتبة python-dotenv لمتغيرات البيئة",
+    "pytest": "إطار pytest للاختبارات",
+    "sqlalchemy": "مكتبة SQLAlchemy لقواعد البيانات",
+    "py7zr": "مكتبة py7zr لأرشيفات 7z",
+    "qrcode": "مكتبة qrcode لإنشاء رموز QR",
     "android-toolchain": "حزمة Android (Java 17 وJADX وAPKTool وAndroid SDK)",
 }
 
@@ -1114,7 +1154,8 @@ def _hax_callbacks(call):
         request_id, decision = parts[2], parts[3]
         with RESOURCE_APPROVALS_LOCK:
             pending = RESOURCE_APPROVALS.get(request_id)
-            if not pending or pending["chat_id"] != chat_id or pending["owner_id"] != call.from_user.id:
+            if (not pending or pending["chat_id"] != chat_id
+                    or pending["owner_id"] != call.from_user.id or pending["event"].is_set()):
                 pending = None
             else:
                 pending["approved"] = (decision == "yes")
