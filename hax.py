@@ -24,7 +24,7 @@ API_KEY = (
 HAX_NAME = "HAX AI"
 HAX_ENGINE_VERSION = "2.4"
 HAX_CREATOR = "صنع بواسطة Nacer"
-HAX_TAGLINE = "إجابة صريحة • بحث ذكي • تنفيذ عملي"
+HAX_TAGLINE = "إجابة صريحة • لا قيود غير ضرورية • إجابة حقيقية"
 HAX_BRAND_HEADER = f"🔥 {HAX_NAME}\n{HAX_TAGLINE}\n{HAX_CREATOR}"
 HAX_MODEL = (
     os.getenv("HAX_MODEL")
