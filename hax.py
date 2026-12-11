@@ -5,6 +5,7 @@ import sys, shutil, zipfile, hashlib, mimetypes, tempfile, tarfile, threading, p
 import requests, telebot
 from html.parser import HTMLParser
 import urllib.parse
+import ipaddress, socket
 
 BOT_TOKEN = os.getenv("BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or os.getenv("TOKEN")
 if not BOT_TOKEN:
@@ -281,6 +282,24 @@ class _SearchPageParser(HTMLParser):
                 self.parts.append(value)
 
 
+def _is_public_http_url(value):
+    try:
+        parsed = urllib.parse.urlparse(str(value or ""))
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return False
+        hostname = parsed.hostname.rstrip(".").lower()
+        if hostname == "localhost" or hostname.endswith((".localhost", ".local", ".internal")):
+            return False
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        addresses = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+        return bool(addresses) and all(
+            ipaddress.ip_address(entry[4][0].split("%", 1)[0]).is_global
+            for entry in addresses
+        )
+    except (OSError, ValueError):
+        return False
+
+
 def _web_search(query, max_results=5):
     query = str(query or "").strip()
     if not query:
@@ -320,12 +339,28 @@ def _web_search(query, max_results=5):
     # Fetch a small number of original pages so the answer is not based on titles alone.
     for item in results[:2]:
         try:
+            if not _is_public_http_url(item["url"]):
+                item["fetch_note"] = "تم تخطي جلب الصفحة لأنها ليست وجهة ويب عامة."
+                continue
             page = requests.get(
                 item["url"],
                 headers={"User-Agent": "Mozilla/5.0 (compatible; HAX-AI/2.2)"},
                 timeout=(5, 9),
-                allow_redirects=True
+                allow_redirects=False
             )
+            if 300 <= page.status_code < 400:
+                redirect = page.headers.get("Location")
+                target = urllib.parse.urljoin(item["url"], redirect) if redirect else ""
+                if target and _is_public_http_url(target):
+                    page = requests.get(
+                        target,
+                        headers={"User-Agent": "Mozilla/5.0 (compatible; HAX-AI/2.2)"},
+                        timeout=(5, 9),
+                        allow_redirects=False
+                    )
+                else:
+                    item["fetch_note"] = "تم حظر إعادة توجيه غير عامة."
+                    continue
             content_type = page.headers.get("Content-Type", "").lower()
             if page.ok and ("text/html" in content_type or not content_type):
                 page_parser = _SearchPageParser()
