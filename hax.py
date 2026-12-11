@@ -374,17 +374,18 @@ def safe(p):
 
 def img(path, mime="image/jpeg"):
     return {"kind": "image", "name": os.path.basename(path), "mime": mime,
+            "path": os.path.relpath(path, WORKDIR),
             "b64": base64.b64encode(open(path, "rb").read()).decode()}
 
 def content(text, s):
     f = s["file"]
     if not f: return text
     if f["kind"] == "image":
-        return [{"type": "text", "text": text or "حلّل الصورة"},
-                {"type": "image_url", "image_url": {"url": f"data:{f['mime']};base64,{f['b64']}"}}]
+        prompt = (text or "حلّل الصورة") + "\nمسار نسخة الصورة داخل مساحة العمل: " + f.get("path", "")
+        return [{"type": "text", "text": prompt},
     if f.get("kind") == "binary":
         return f"[ملف مرفوع: {f['name']} | مساره: {f['path']} | الحجم: {f.get('size',0)} bytes]\nهذا ملف ثنائي. استخدم file_info أو أدوات ZIP/APK المناسبة. طلب المستخدم: {text}"
-    return f"[الملف: {f['name']}]\n---\n{f.get('text','')[:MAX_CHARS]}\n---\n{text}"
+    return f"[الملف: {f['name']} | المسار: {f.get('path','')}]\n---\n{f.get('text','')[:MAX_CHARS]}\n---\n{text}"
 
 def sh(c):
     try:
@@ -501,7 +502,7 @@ def _t(m):
         msgs = [{"role": "system", "content": SYSTEM}]
         msgs += [{"role": x["role"], "content": x["content"]} for x in s["hist"][-MAX_HIST:]]
         msgs.append({"role": "user", "content": content(m.text, s)})
-        file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool))", m.text, re.I))
+        file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary")
         out = llm(msgs, require_tool=file_request)
         s["last"] = out
         s["hist"] += [{"role": "user", "content": m.text}, {"role": "assistant", "content": out}]
