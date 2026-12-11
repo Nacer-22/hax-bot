@@ -720,6 +720,7 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
             ):
                 msgs.append({"role": "system", "content": force_instruction})
                 payload["tool_choice"] = "auto"
+                check_cancelled()
                 d = api("/chat/completions", payload)
             else:
                 raise
@@ -880,7 +881,7 @@ def _hax_callbacks(call):
             try:
                 bot.edit_message_text(
                     "⏹ تم استلام أمر الإيقاف.\n"
-                    "لن يبدأ HAX أي خطوة أو أداة جديدة بعد انتهاء استدعاء النموذج الجاري.",
+                    "لن يبدأ HAX خطوة أو أداة جديدة بعد انتهاء العملية الجارية.",
                     chat_id, task["message_id"]
                 )
             except Exception:
@@ -938,7 +939,7 @@ def _stop(m):
         return
     bot.reply_to(
         m,
-        "⏹ تم إرسال طلب الإيقاف. لن يبدأ HAX خطوات أو أدوات جديدة بعد انتهاء الاستدعاء الجاري."
+        "⏹ تم إرسال طلب الإيقاف. لن يبدأ HAX خطوة أو أداة جديدة بعد انتهاء العملية الجارية."
     )
 
 @bot.message_handler(commands=['reset'])
