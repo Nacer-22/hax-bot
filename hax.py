@@ -636,7 +636,7 @@ def _tool_status():
              "identify","magick","convert","ffmpeg"]
     return "\n".join(n + ": " + (shutil.which(n) or "غير مثبت") for n in names)
 
-def run_file_tool(name, args, chat_id=None):
+def run_file_tool(name, args, chat_id=None, owner_id=None, cancel_event=None):
     if name == "list_files":
         folder = workspace_path(args.get("path", "."))
         if not os.path.isdir(folder): raise ValueError("Folder not found.")
@@ -765,14 +765,14 @@ def run_file_tool(name, args, chat_id=None):
         wb[sheet][args["cell"]]=args["value"]; wb.save(fp); wb.close()
         return "تم تعديل الخلية " + sheet + "!" + args["cell"]
     if name == "request_resource_install":
-        return request_resource_install(chat_id, str(args.get("resource", "")))
+        return request_resource_install(chat_id, str(args.get("resource", "")), owner_id=owner_id, cancel_event=cancel_event)
     if name == "install_python_package":
         allowed={"Pillow":"pillow","pypdf":"pypdf","python-docx":"python-docx","openpyxl":"openpyxl","python-pptx":"python-pptx"}
         package=args.get("package")
         if package not in allowed: raise ValueError("الحزمة غير معتمدة.")
-        return request_resource_install(chat_id, allowed[package])
+        return request_resource_install(chat_id, allowed[package], owner_id=owner_id, cancel_event=cancel_event)
     if name == "system_tool_status": return _tool_status()
-    if name == "install_android_toolchain": return request_resource_install(chat_id, "android-toolchain")
+    if name == "install_android_toolchain": return request_resource_install(chat_id, "android-toolchain", owner_id=owner_id, cancel_event=cancel_event)
     if name == "run_workspace_tool":
         tool=os.path.basename(str(args["tool"]))
         allowed={"file","zip","unzip","zipinfo","7z","identify","magick","convert","ffmpeg","apktool","jadx","aapt","aapt2","apksigner","zipalign","d8","r8","sdkmanager","adb","fastboot","apkanalyzer"}
@@ -850,7 +850,7 @@ def _install_resource_now(resource):
         raise RuntimeError("انتهى pip دون أن تصبح المكتبة قابلة للاستيراد.")
     return "✅ تم تنزيل وتثبيت " + package + " داخل مساحة HAX.\n" + (proc.stdout or "")[-900:]
 
-def request_resource_install(chat_id, resource, owner_id=None):
+def request_resource_install(chat_id, resource, owner_id=None, cancel_event=None):
     allowed = set(RESOURCE_PACKAGE_MAP) | {"android-toolchain"}
     if resource not in allowed:
         raise ValueError("هذا المورد غير مدرج ضمن أدوات التنزيل الآمنة المتاحة. يمكنني تحديد المتطلب واقتراح طريقة تثبيته.")
@@ -883,7 +883,12 @@ def request_resource_install(chat_id, resource, owner_id=None):
             + "\n\nهل تسمح بالتنزيل والتثبيت؟",
             reply_markup=markup
         )
-        if not event.wait(timeout=600):
+        deadline = time.monotonic() + 600
+        while not event.is_set() and time.monotonic() < deadline:
+            if cancel_event is not None and cancel_event.is_set():
+                return "أُلغيت المهمة قبل الموافقة. لم يتم تنزيل أي ملف."
+            event.wait(timeout=1)
+        if not event.is_set():
             return "انتهت مهلة انتظار موافقتك. لم يتم تنزيل أي ملف."
         if pending["approved"] is not True:
             return "رفضتَ التنزيل. لم يتم تثبيت المورد، ويمكن متابعة المهمة ببديل لا يحتاج إليه."
@@ -892,7 +897,7 @@ def request_resource_install(chat_id, resource, owner_id=None):
         with RESOURCE_APPROVALS_LOCK:
             RESOURCE_APPROVALS.pop(request_id, None)
 
-def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mode="max", chat_id=None):
+def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mode="max", chat_id=None, owner_id=None):
     # HAX controls the workflow and reasoning profile; the configured model performs inference.
     mode = reasoning_mode if reasoning_mode in REASONING_MODES else DEFAULT_REASONING_MODE
     profile = REASONING_MODES[mode]
@@ -975,7 +980,7 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
                 }
                 report("3/4 · " + labels.get(name, "تنفيذ أداة HAX") + "...")
                 args = json.loads(call["function"].get("arguments") or "{}")
-                result = run_file_tool(name, args, chat_id=chat_id)
+                result = run_file_tool(name, args, chat_id=chat_id, owner_id=owner_id, cancel_event=cancel_event)
             except InterruptedError:
                 raise
             except Exception as e:
@@ -1380,7 +1385,8 @@ def _t(m):
             cancel_event=cancel_event,
             progress=progress,
             reasoning_mode=mode,
-            chat_id=m.chat.id
+            chat_id=m.chat.id,
+            owner_id=m.from_user.id
         )
         if cancel_event.is_set():
             raise InterruptedError("تم إيقاف المهمة بناءً على طلبك.")
