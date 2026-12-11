@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# HAX TEAM AI — unrestricted local AI + Telegram bot
+# HAX TEAM AI — Telegram AI assistant
 import os, re, json, base64, subprocess
 import requests, telebot, shlex
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
