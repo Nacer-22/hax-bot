@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # HAX TEAM AI — Telegram AI assistant
-import os, re, json, base64, subprocess
+import os, re, json, base64, subprocess, tempfile
 import requests, telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-PROVIDER  = os.getenv("PROVIDER", "openrouter").lower()
+PROVIDER  = os.getenv("PROVIDER", "openrouter").strip().lower()
 API_KEY   = os.getenv("API_KEY", "").strip()
 MODEL     = os.getenv("MODEL", "deepseek/deepseek-chat-v3.1").strip()
 FEATURED_MODELS = [
@@ -13,25 +13,42 @@ FEATURED_MODELS = [
     ("Claude Sonnet 5", "anthropic/claude-sonnet-5"),
     ("GPT-5.6 Sol", "openai/gpt-5.6-sol"),
 ]
-WORKDIR   = os.path.expanduser(os.getenv("WORKDIR", "~/hax_workspace"))
+def resolve_workdir():
+    configured = os.getenv("WORKDIR", "").strip()
+    candidates = ([os.path.expanduser(configured)] if configured else
+                  ["/data/hax_workspace", os.path.expanduser("~/hax_workspace")])
+    errors = []
+    for candidate in candidates:
+        try:
+            os.makedirs(candidate, exist_ok=True)
+            with tempfile.NamedTemporaryFile(prefix=".hax_write_test_", dir=candidate):
+                pass
+            return os.path.abspath(candidate)
+        except OSError as exc:
+            errors.append(f"{candidate}: {exc}")
+    raise RuntimeError("No writable work directory. Set WORKDIR to a writable path. " +
+                       " | ".join(errors))
+
+WORKDIR = resolve_workdir()
 MAX_HIST, MAX_CHARS = 18, 40000
 
 BASES = {"ollama": "http://127.0.0.1:11434/v1",
          "openrouter": "https://openrouter.ai/api/v1",
          "groq": "https://api.groq.com/openai/v1"}
-BASE = BASES.get(PROVIDER, BASES["openrouter"])
+if PROVIDER not in BASES:
+    raise RuntimeError("Unsupported PROVIDER. Use openrouter, groq, or ollama.")
+BASE = BASES[PROVIDER]
 
 if not BOT_TOKEN:
-    raise RuntimeError("BOT_TOKEN is missing. Add a rotated token in Render Environment.")
+    raise RuntimeError("BOT_TOKEN is missing. Add it in your hosting Environment Variables.")
 if PROVIDER != "ollama" and not API_KEY:
-    raise RuntimeError("API_KEY is missing. Add a new provider key in Render Environment.")
+    raise RuntimeError("API_KEY is missing. Add it in your hosting Environment Variables.")
 
 SYSTEM = """أنت HAX TEAM AI، مساعد متعدد اللغات للبرمجة والملفات والصور.
 أجب بلغة المستخدم بوضوح ودقة. عند طلب تعديل ملف، حافظ على وظائفه غير المرتبطة بالتعديل.
 قدّم مساعدة تقنية وأمنية مشروعة، واحمِ كلمات المرور والرموز والبيانات الخاصة.
 عندما لا تكون المعلومات كافية، اذكر افتراضاتك بوضوح."""
 
-os.makedirs(WORKDIR, exist_ok=True)
 UP = os.path.join(WORKDIR, "uploads"); os.makedirs(UP, exist_ok=True)
 STATE_F = os.path.join(WORKDIR, ".state.json")
 bot = telebot.TeleBot(BOT_TOKEN, parse_mode=None)
@@ -41,8 +58,18 @@ if os.path.exists(STATE_F):
     except Exception: STATE = {}
 
 def save():
-    try: json.dump(STATE, open(STATE_F, "w", encoding="utf-8"), ensure_ascii=False)
-    except Exception: pass
+    temp_file = STATE_F + ".tmp"
+    try:
+        with open(temp_file, "w", encoding="utf-8") as handle:
+            json.dump(STATE, handle, ensure_ascii=False)
+        os.replace(temp_file, STATE_F)
+    except Exception as exc:
+        print(f"State save failed: {exc}")
+        try:
+            if os.path.exists(temp_file):
+                os.remove(temp_file)
+        except OSError:
+            pass
 
 def st(cid): return STATE.setdefault(str(cid), {"hist": [], "file": None, "last": ""})
 
