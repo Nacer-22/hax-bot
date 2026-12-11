@@ -19,16 +19,15 @@ For a connected repository, select the `stable-render` branch, keep
 
 - `BOT_TOKEN`: a newly rotated Telegram bot token.
 - `API_KEY`: a newly generated OpenRouter API key.
-- `ADMIN_IDS`: comma-separated numeric Telegram user IDs not required; these commands retain the original behavior.
 - `PROVIDER`: defaults to `openrouter`.
 - `MODEL`: defaults to `deepseek/deepseek-chat-v3.1`.
 - `WORKDIR`: optional. FadeHost defaults to `/data/hax_workspace`; the Render Blueprint sets `/var/data/hax_workspace`.
 
-**Security:** the Telegram bot token was embedded in the old public source and remains in Git history. Revoke it with BotFather and use the replacement only in Render Environment. The current source reads `API_KEY` from the environment; reuse your OpenRouter key only if it has never been exposed. Never commit `.env` or real credentials.
+**Security:** an older Telegram bot token was embedded in public source history. If it is still valid, revoke it with BotFather and use a new token only in your host's masked Environment Variables. Never commit `.env` or real credentials.\n\n**Important command access:** `/cmd` intentionally retains its original unrestricted behavior. Any Telegram account that can message this bot can run shell commands in its workspace. This is not limited to the owner and one friend; restricting access with a user-ID allowlist is strongly recommended before using the bot publicly.
 
 ## Commands
 
 - `/start`, `/help`, `/reset`, `/file`, `/close`, `/id`
-- `/model MODEL_ID` and `/models` (administrator only; `/models` offers three currently listed OpenRouter models)
-- `/ls`, `/cmd`, `/save`, `/get` (original command behavior; unrestricted)
+- `/model MODEL_ID` and `/models` (`/models` shows the configured OpenRouter models that the API currently lists)
+- `/ls`, `/cmd`, `/save`, `/get` (original behavior; `/cmd` is unrestricted)
 - Send documents, photos, or text to chat with the AI.
