@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # HAX.AI — custom AI assistant with Telegram workspace tools
-import os, re, json, base64, subprocess
+import os, re, json, base64, subprocess, time
 import sys, shutil, zipfile, hashlib, mimetypes, tempfile, tarfile, threading, platform, xml.etree.ElementTree as ET
 import requests, telebot
 
@@ -11,6 +11,15 @@ PROVIDER  = os.getenv("PROVIDER", "groq").lower()
 API_KEY   = os.getenv("API_KEY", "")
 MODEL     = os.getenv("MODEL", "qwen/qwen3.8-27b")
 REASONING_EFFORT = os.getenv("REASONING_EFFORT", "high").strip().lower()
+DEFAULT_REASONING_MODE = {"none": "quick", "low": "balanced", "medium": "deep", "high": "max"}.get(REASONING_EFFORT, "max")
+REASONING_MODES = {
+    "quick": {"label": "سريع", "effort": "none", "steps": 6, "icon": "⚡"},
+    "balanced": {"label": "متوازن", "effort": "low", "steps": 10, "icon": "⚖️"},
+    "deep": {"label": "عميق", "effort": "medium", "steps": 16, "icon": "🧠"},
+    "max": {"label": "الأقصى", "effort": "high", "steps": 24, "icon": "🔥"},
+}
+ACTIVE_TASKS = {}
+ACTIVE_TASKS_LOCK = threading.Lock()
 WORKDIR   = os.path.expanduser(os.getenv("WORKDIR", "/data/hax_workspace"))
 MAX_HIST, MAX_CHARS = 18, 40000
 
@@ -65,7 +74,12 @@ def save():
     try: json.dump(STATE, open(STATE_F, "w", encoding="utf-8"), ensure_ascii=False)
     except Exception: pass
 
-def st(cid): return STATE.setdefault(str(cid), {"hist": [], "file": None, "last": ""})
+def st(cid):
+    item = STATE.setdefault(str(cid), {"hist": [], "file": None, "last": "", "reasoning_mode": DEFAULT_REASONING_MODE})
+    item.setdefault("reasoning_mode", DEFAULT_REASONING_MODE)
+    if item["reasoning_mode"] not in REASONING_MODES:
+        item["reasoning_mode"] = DEFAULT_REASONING_MODE
+    return item
 
 def api(path, payload=None, method="POST"):
     h = {"Content-Type": "application/json"}
@@ -658,14 +672,29 @@ def run_file_tool(name, args):
         return ("exit=" + str(p.returncode) + "\n" + (p.stdout or "") + (p.stderr or ""))[-9000:]
     raise ValueError("Unknown tool: " + str(name))
 
-def llm(msgs, require_tool=False):
-    # Explicit file/action requests must use a real workspace tool before claiming completion.
+def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mode="max"):
+    # HAX controls the workflow and reasoning profile; the configured model performs inference.
+    mode = reasoning_mode if reasoning_mode in REASONING_MODES else DEFAULT_REASONING_MODE
+    profile = REASONING_MODES[mode]
+    max_steps = profile["steps"]
+
+    def check_cancelled():
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("تم إيقاف المهمة بناءً على طلب المستخدم.")
+
+    def report(stage):
+        if progress:
+            try: progress(stage)
+            except Exception: pass
+
     force_instruction = (
         "نفّذ طلب المستخدم فعلياً باستخدام أداة FILE_TOOLS المناسبة الآن. "
         "اختر الأداة الصحيحة ومرّر المسارات والبيانات المطلوبة. "
         "لا تكتفِ بشرح ما ستفعله ولا تدّعِ النجاح قبل ظهور نتيجة الأداة."
     )
-    for step in range(16):
+    report("1/4 · فهم الطلب وتحديد المطلوب")
+    for step in range(max_steps):
+        check_cancelled()
         choice = "required" if (require_tool and step == 0) else "auto"
         payload = {
             "model": MODEL,
@@ -675,10 +704,13 @@ def llm(msgs, require_tool=False):
             "temperature": 0.6 if require_tool else 1.0,
             "top_p": 0.95
         }
+        # Groq's Qwen 3.8 maps HAX's highest profile to its documented "high"
+        # setting, which selects the model's native xhigh reasoning mode.
         if PROVIDER == "groq" and MODEL == "qwen/qwen3.8-27b":
-            if REASONING_EFFORT in ("none", "low", "medium", "high"):
-                payload["reasoning_effort"] = REASONING_EFFORT
+            payload["reasoning_effort"] = profile["effort"]
             payload["reasoning_format"] = "hidden"
+        report("2/4 · " + profile["icon"] + " الاستدلال بمستوى " + profile["label"])
+        check_cancelled()
         try:
             d = api("/chat/completions", payload)
         except RuntimeError as exc:
@@ -691,19 +723,28 @@ def llm(msgs, require_tool=False):
                 d = api("/chat/completions", payload)
             else:
                 raise
+        # A stop request is honored immediately after the active provider call returns:
+        # no subsequent tool call or model round is launched.
+        check_cancelled()
         answer = d["choices"][0]["message"]
         calls = answer.get("tool_calls") or []
         if not calls:
             if require_tool and step == 0:
                 msgs.append({"role": "system", "content": force_instruction})
                 continue
+            report("4/4 · مراجعة الجواب وتجهيزه")
+            check_cancelled()
             return answer.get("content") or ""
         msgs.append(answer)
+        report("3/4 · تنفيذ أدوات HAX ومراجعة نتائجها")
         for call in calls:
+            check_cancelled()
             try:
                 name = call["function"]["name"]
                 args = json.loads(call["function"].get("arguments") or "{}")
                 result = run_file_tool(name, args)
+            except InterruptedError:
+                raise
             except Exception as e:
                 result = "Tool error: " + str(e)
             msgs.append({
@@ -711,7 +752,9 @@ def llm(msgs, require_tool=False):
                 "tool_call_id": call["id"],
                 "content": str(result)[:12000]
             })
-    return "توقفت بعد 16 خطوة أدوات لحماية الجلسة من حلقة لا نهائية. أرسل متابعة لإكمال العمل."
+            check_cancelled()
+        report("4/4 · فحص نتائج الأدوات قبل المتابعة")
+    return "وصل HAX AI إلى حد خطوات التنفيذ لهذه المهمة. أرسل متابعة لإكمال الجزء المتبقي."
 
 def read_file(p, n):
     return _read_document(p)
@@ -748,6 +791,30 @@ def say(chat, txt, mid=None):
         except Exception: pass
     return bot.send_message(chat, txt)
 
+def stop_keyboard():
+    markup = telebot.types.InlineKeyboardMarkup()
+    markup.add(telebot.types.InlineKeyboardButton("⏹ إيقاف المهمة", callback_data="hax:stop"))
+    return markup
+
+def thinking_keyboard():
+    markup = telebot.types.InlineKeyboardMarkup()
+    markup.row(
+        telebot.types.InlineKeyboardButton("⚡ سريع", callback_data="hax:think:quick"),
+        telebot.types.InlineKeyboardButton("⚖️ متوازن", callback_data="hax:think:balanced")
+    )
+    markup.row(
+        telebot.types.InlineKeyboardButton("🧠 عميق", callback_data="hax:think:deep"),
+        telebot.types.InlineKeyboardButton("🔥 الأقصى", callback_data="hax:think:max")
+    )
+    return markup
+
+def reasoning_label(mode):
+    item = REASONING_MODES.get(mode, REASONING_MODES[DEFAULT_REASONING_MODE])
+    return item["icon"] + " " + item["label"]
+
+def task_status_text(mode, stage):
+    return "HAX AI · by Nacer\n" + reasoning_label(mode) + "\n\n" + stage + "\n\nيمكنك إيقاف المهمة من الزر أدناه."
+
 # Only these two Telegram accounts may interact with the bot.
 ALLOWED_USER_IDS = {5952475931, 7573315071}
 
@@ -761,13 +828,88 @@ def _private_access_only(m):
 
 @bot.message_handler(commands=['start', 'help'])
 def _h(m):
-    bot.reply_to(m, "HAX.AI\n"
-        "أرسل سؤالك أو ملفك (PDF/DOCX/كود/صورة).\n\n"
+    mode = st(m.chat.id).get("reasoning_mode", DEFAULT_REASONING_MODE)
+    bot.send_message(
+        m.chat.id,
+        "🔥 HAX AI\n"
+        "نظام واحد لإدارة الإجابات والملفات والصور وأدوات التنفيذ.\n"
+        "صنع بواسطة Nacer · إجابات مباشرة بلا حشو.\n\n"
+        "اختر مستوى الاستدلال من زر المستويات، ثم أرسل سؤالك أو ملفك.\n"
+        f"المستوى الحالي: {reasoning_label(mode)}\n"
+        f"المحرك الحالي: {PROVIDER} · {MODEL}\n\n"
+        "/think — مستويات التفكير\n/stop — إيقاف المهمة الحالية\n"
         "/model اسم — تغيير النموذج\n/ls — ملفات العمل\n/get مسار — استلام ملف\n"
         "/save مسار — حفظ آخر كود كملف\n/cmd أمر — تنفيذ أمر\n"
         "/file — الملف المفتوح | /close | /reset\n"
         "/tools — فحص الأدوات | /install_tools — تثبيت أدوات Android\n\n"
-        f"HAX.AI | {PROVIDER} :: {MODEL}\n\nيدعم المستندات والصور وملفات ZIP/APK حسب الأدوات المثبتة.")
+        "يدعم المستندات والصور وملفات ZIP/APK وفق الأدوات المتاحة.",
+        reply_markup=thinking_keyboard()
+    )
+
+@bot.message_handler(commands=['think'])
+def _think(m):
+    mode = st(m.chat.id).get("reasoning_mode", DEFAULT_REASONING_MODE)
+    bot.send_message(
+        m.chat.id,
+        "🧠 HAX AI — مستويات الاستدلال\n"
+        "اختر المستوى الذي سيستخدمه HAX في محادثتك.\n"
+        f"المستوى الحالي: {reasoning_label(mode)}\n\n"
+        "الأقصى يفعّل أعلى مستوى يدعمه المحرك المضبوط، مع ميزانية خطوات أكبر.",
+        reply_markup=thinking_keyboard()
+    )
+
+@bot.callback_query_handler(func=lambda call: bool(call.data and call.data.startswith("hax:")))
+def _hax_callbacks(call):
+    if not call.from_user or call.from_user.id not in ALLOWED_USER_IDS:
+        bot.answer_callback_query(call.id, "غير مصرح.")
+        return
+    chat_id = call.message.chat.id if call.message else None
+    if not chat_id:
+        bot.answer_callback_query(call.id)
+        return
+    if call.data == "hax:stop":
+        with ACTIVE_TASKS_LOCK:
+            task = ACTIVE_TASKS.get(chat_id)
+            if task and task.get("owner") == call.from_user.id:
+                task["event"].set()
+                accepted = True
+            else:
+                accepted = False
+        bot.answer_callback_query(call.id, "تم إرسال طلب الإيقاف." if accepted else "لا توجد مهمة نشطة.")
+        if accepted:
+            try:
+                bot.edit_message_text(
+                    "⏹ تم استلام أمر الإيقاف.\n"
+                    "لن يبدأ HAX أي خطوة أو أداة جديدة بعد انتهاء استدعاء النموذج الجاري.",
+                    chat_id, task["message_id"]
+                )
+            except Exception:
+                pass
+        return
+    if call.data == "hax:think:menu":
+        bot.answer_callback_query(call.id)
+        bot.send_message(chat_id, "🧠 اختر مستوى الاستدلال:", reply_markup=thinking_keyboard())
+        return
+    prefix = "hax:think:"
+    if call.data.startswith(prefix):
+        mode = call.data[len(prefix):]
+        if mode not in REASONING_MODES:
+            bot.answer_callback_query(call.id, "مستوى غير معروف.")
+            return
+        state = st(chat_id)
+        state["reasoning_mode"] = mode
+        save()
+        bot.answer_callback_query(call.id, "تم حفظ المستوى.")
+        try:
+            bot.edit_message_text(
+                "✅ تم ضبط مستوى HAX AI على: " + reasoning_label(mode) +
+                "\nسيُستخدم هذا الاختيار في طلباتك التالية.",
+                chat_id, call.message.message_id
+            )
+        except Exception:
+            bot.send_message(chat_id, "✅ مستوى الاستدلال: " + reasoning_label(mode))
+        return
+    bot.answer_callback_query(call.id)
 
 @bot.message_handler(commands=['tools'])
 def _tools(m):
@@ -781,6 +923,23 @@ def _install_tools(m):
         say(m.chat.id, result, msg.message_id)
     except Exception as e:
         say(m.chat.id, "تعذر إكمال التثبيت: " + str(e)[:3000], msg.message_id)
+
+
+@bot.message_handler(commands=['stop'])
+def _stop(m):
+    with ACTIVE_TASKS_LOCK:
+        task = ACTIVE_TASKS.get(m.chat.id)
+        if task and task.get("owner") == m.from_user.id:
+            task["event"].set()
+        else:
+            task = None
+    if not task:
+        bot.reply_to(m, "لا توجد مهمة نشطة لإيقافها.")
+        return
+    bot.reply_to(
+        m,
+        "⏹ تم إرسال طلب الإيقاف. لن يبدأ HAX خطوات أو أدوات جديدة بعد انتهاء الاستدعاء الجاري."
+    )
 
 @bot.message_handler(commands=['reset'])
 def _r(m): st(m.chat.id)["hist"] = []; save(); bot.reply_to(m, "صُفّرت الذاكرة")
@@ -861,23 +1020,74 @@ def _p(m):
 @bot.message_handler(func=lambda _: True)
 def _t(m):
     if not m.text: return
-    s = st(m.chat.id); mid = bot.reply_to(m, "... جاري المعالجة").message_id
+    s = st(m.chat.id)
+    mode = s.get("reasoning_mode", DEFAULT_REASONING_MODE)
+    with ACTIVE_TASKS_LOCK:
+        current = ACTIVE_TASKS.get(m.chat.id)
+        if current:
+            bot.reply_to(m, "هناك مهمة قيد التنفيذ بالفعل. أوقفها أولاً بزر الإيقاف أو /stop.")
+            return
+        cancel_event = threading.Event()
+        status = bot.reply_to(
+            m,
+            task_status_text(mode, "1/4 · استلام الطلب وتهيئة المهمة"),
+            reply_markup=stop_keyboard()
+        )
+        ACTIVE_TASKS[m.chat.id] = {
+            "event": cancel_event,
+            "message_id": status.message_id,
+            "owner": m.from_user.id
+        }
+
+    def progress(stage):
+        if cancel_event.is_set(): return
+        try:
+            bot.edit_message_text(
+                task_status_text(mode, stage),
+                m.chat.id,
+                status.message_id,
+                reply_markup=stop_keyboard()
+            )
+        except Exception:
+            pass
+
     try:
         msgs = [{"role": "system", "content": SYSTEM}]
         msgs += [{"role": x["role"], "content": x["content"]} for x in s["hist"][-MAX_HIST:]]
         msgs.append({"role": "user", "content": content(m.text, s)})
         file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary") or bool(s.get("file") and s["file"].get("kind") == "image" and re.search(r"(عدّل|عدل|غيّر|غير|حوّل|حول|دوّر|دور|قص|كبّر|صغّر|resize|convert|rotate)", m.text, re.I))
-        out = llm(msgs, require_tool=file_request)
+        progress("1/4 · فهم الطلب وتحديد المطلوب")
+        out = llm(
+            msgs,
+            require_tool=file_request,
+            cancel_event=cancel_event,
+            progress=progress,
+            reasoning_mode=mode
+        )
+        if cancel_event.is_set():
+            raise InterruptedError("تم إيقاف المهمة بناءً على طلبك.")
         s["last"] = out
         s["hist"] += [{"role": "user", "content": m.text}, {"role": "assistant", "content": out}]
-        save(); say(m.chat.id, out, mid)
+        save()
+        say(m.chat.id, out, status.message_id)
+    except InterruptedError:
+        say(
+            m.chat.id,
+            "⏹ أوقف HAX AI المهمة. لم يبدأ أي تنفيذ جديد بعد استلام طلب الإيقاف.",
+            status.message_id
+        )
     except Exception as e:
-        say(m.chat.id, f"خطأ: {e}", mid)
+        say(m.chat.id, f"تعذر إكمال المهمة: {e}", status.message_id)
+    finally:
+        with ACTIVE_TASKS_LOCK:
+            active = ACTIVE_TASKS.get(m.chat.id)
+            if active and active.get("event") is cancel_event:
+                ACTIVE_TASKS.pop(m.chat.id, None)
 
 try:
-    bot.set_my_name("HAX.AI")
-    bot.set_my_description("HAX.AI — مساعد برمجي وتقني خاص، يدعم الملفات والصور وأدوات مساحة العمل.")
-    bot.set_my_short_description("مساعد برمجي وتقني ومتعدد أدوات")
+    bot.set_my_name("HAX AI")
+    bot.set_my_description("HAX AI by Nacer — مساعد ذكي متعدد الأدوات للبرمجة والملفات والصور، مع مستويات استدلال ومتابعة تقدم وإيقاف المهام.")
+    bot.set_my_short_description("HAX AI by Nacer · مساعد متعدد الأدوات")
     print("[telegram] Bot display name set to HAX.AI")
 except Exception as e:
     print("[telegram] Could not update bot profile name:", str(e)[:250])
