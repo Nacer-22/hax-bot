@@ -1091,7 +1091,7 @@ def _learn_last(m):
         if added:
             bot.reply_to(
                 m,
-                HAX_BRAND_HEADER + "\\n\\n✅ أُضيف آخر سؤال وإجابة إلى مجموعة تدريب HAX.\\n"
+                HAX_BRAND_HEADER + "\n\n✅ أُضيف آخر سؤال وإجابة إلى مجموعة تدريب HAX.\n"
                 + "عدد الأمثلة: " + str(count)
             )
         else:
@@ -1103,9 +1103,9 @@ def _learn_last(m):
 def _learn_status(m):
     bot.reply_to(
         m,
-        HAX_BRAND_HEADER + "\\n\\nمجموعة تدريب HAX المحلية\\n"
-        + "الأمثلة المحفوظة: " + str(hax_training_count()) + "\\n"
-        + "المسار: hax_training.jsonl\\n"
+        HAX_BRAND_HEADER + "\n\nمجموعة تدريب HAX المحلية\n"
+        + "الأمثلة المحفوظة: " + str(hax_training_count()) + "\n"
+        + "المسار: hax_training.jsonl\n"
         + "الحفظ يتم فقط عند استخدام /learn_last."
     )
 
@@ -1120,7 +1120,7 @@ def _learn_export(m):
                 m.chat.id,
                 stream,
                 visible_file_name="HAX_AI_training.jsonl",
-                caption=HAX_BRAND_HEADER + "\\n\\nمجموعة أمثلة HAX المنتقاة."
+                caption=HAX_BRAND_HEADER + "\n\nمجموعة أمثلة HAX المنتقاة."
             )
     except Exception as e:
         bot.reply_to(m, "تعذر تصدير مجموعة التدريب: " + str(e)[:500])
