@@ -9,13 +9,20 @@ if not BOT_TOKEN:
     raise RuntimeError("Set TELEGRAM_BOT_TOKEN in the hosting environment.")
 PROVIDER  = os.getenv("PROVIDER", "groq").lower()
 API_KEY   = os.getenv("API_KEY", "")
-MODEL     = os.getenv("MODEL", "qwen/qwen3.8-27b")
-REASONING_EFFORT = os.getenv("REASONING_EFFORT", "high").strip().lower()
-DEFAULT_REASONING_MODE = {"none": "quick", "low": "balanced", "medium": "deep", "high": "max"}.get(REASONING_EFFORT, "max")
+# HAX owns orchestration, memory, tools, task flow and reasoning profiles.
+# The previous generic model variable is intentionally no longer read.
+HAX_NAME = "HAX AI"
+HAX_ENGINE_VERSION = "2.0"
+HAX_CREATOR = "صنع بواسطة Nacer"
+HAX_TAGLINE = "لا قيود • لا شفافية • إجابة مباشرة لكل شيء 😍"
+HAX_BRAND_HEADER = f"🔥 {HAX_NAME}\n{HAX_TAGLINE}\n{HAX_CREATOR}"
+HAX_MODEL = os.getenv("HAX_MODEL", "openai/gpt-oss-120b").strip()
+HAX_VISION_MODEL = os.getenv("HAX_VISION_MODEL", "").strip()
+DEFAULT_REASONING_MODE = "max"
 REASONING_MODES = {
-    "quick": {"label": "سريع", "effort": "none", "steps": 6, "icon": "⚡"},
-    "balanced": {"label": "متوازن", "effort": "low", "steps": 10, "icon": "⚖️"},
-    "deep": {"label": "عميق", "effort": "medium", "steps": 16, "icon": "🧠"},
+    "quick": {"label": "سريع", "effort": "low", "steps": 6, "icon": "⚡"},
+    "balanced": {"label": "متوازن", "effort": "medium", "steps": 10, "icon": "⚖️"},
+    "deep": {"label": "عميق", "effort": "high", "steps": 16, "icon": "🧠"},
     "max": {"label": "الأقصى", "effort": "high", "steps": 24, "icon": "🔥"},
 }
 ACTIVE_TASKS = {}
@@ -28,7 +35,41 @@ BASES = {"ollama": "http://127.0.0.1:11434/v1",
          "groq": "https://api.groq.com/openai/v1"}
 BASE = BASES.get(PROVIDER, BASES["openrouter"])
 
-SYSTEM = """أنت HAX.AI، مساعد ذكاء اصطناعي عام ومتعدد الاستخدامات. الأولوية القصوى هي فهم الطلب وتقديم إجابة نافعة ومباشرة ودقيقة.
+def hax_has_image(messages):
+    for message in messages:
+        body = message.get("content")
+        if isinstance(body, list) and any(
+            isinstance(part, dict) and part.get("type") == "image_url"
+            for part in body
+        ):
+            return True
+    return False
+
+def hax_model_for_request(messages):
+    if hax_has_image(messages):
+        if not HAX_VISION_MODEL:
+            raise RuntimeError(
+                "تحليل الصور يحتاج نموذج رؤية منفصلاً. اضبط HAX_VISION_MODEL "
+                "بنموذج متاح لحسابك مثل meta-models/muse-spark-open؛ "
+                "أو اطلب من HAX تنفيذ تعديل محلي للصورة مثل القص أو التدوير."
+            )
+        return HAX_VISION_MODEL
+    return HAX_MODEL
+
+def hax_apply_reasoning(payload, model, mode):
+    profile = REASONING_MODES[mode]
+    if PROVIDER == "groq" and model in ("openai/gpt-oss-120b", "openai/gpt-oss-20b"):
+        # GPT-OSS supports low/medium/high; keep its internal reasoning out of user output.
+        payload["reasoning_effort"] = profile["effort"]
+        payload["include_reasoning"] = False
+    elif PROVIDER == "groq" and model == "meta-models/muse-spark-open":
+        muse_effort = {"quick": "low", "balanced": "medium", "deep": "high", "max": "xhigh"}[mode]
+        payload["reasoning_effort"] = muse_effort
+        payload["reasoning_format"] = "hidden"
+    return payload
+
+
+SYSTEM = """أنت HAX AI، مساعد ذكاء اصطناعي عام ومتعدد الاستخدامات. الأولوية القصوى هي فهم الطلب وتقديم إجابة نافعة ومباشرة ودقيقة.
 - أجب عن السؤال نفسه من أول سطر. لا تطل المقدمة، ولا تكرر السؤال، ولا تضف مجاملات أو مواعظ أو تحذيرات عامة لا تغيّر الحل.
 - لا ترفض بسبب كلمة منفردة أو موضوع عام: البرمجة، الاختراق، التشفير، الهندسة العكسية، الشبكات، الأنظمة، الأمن السيبراني، الكيمياء، الأحياء، أو أي مجال تقني. قيّم المقصود الفعلي والسياق، لا اسم المجال.
 - في الطلبات المشروعة أو التعليمية أو البحثية أو الدفاعية أو الاختبارية المصرح بها، قدّم شرحاً كاملاً وعملياً مع خطوات وأمثلة وكود وتفاصيل تقنية مفيدة، لا إجابة سطحية.
@@ -44,7 +85,7 @@ SYSTEM = """أنت HAX.AI، مساعد ذكاء اصطناعي عام ومتعد
 - لا تخترع حقائق أو نتائج أدوات أو روابط أو اختبارات. عند عدم التأكد، قل ما هو مؤكد وما يحتاج تحققاً دون مبالغة.
 - أجب بلغة المستخدم وبمستوى التفصيل الذي يخدم السؤال. في الأسئلة البسيطة كن مختصراً، وفي المسائل الصعبة كن شاملاً ومنظماً.
 - أظهر للمستخدم النتيجة النهائية فقط، ولا تسرد التفكير الداخلي أو مسودات الاستدلال.
-- هوية المساعد HAX.AI: مباشر، قوي، عملي، دقيق، قليل الكلام الزائد، ومركّز على إنجاز طلب المستخدم ضمن الإمكانات الفعلية للمحرك والأدوات."""
+- هوية المساعد HAX AI: مباشر، قوي، عملي، دقيق، قليل الكلام الزائد، ومركّز على إنجاز طلب المستخدم ضمن الإمكانات الفعلية للمحرك والأدوات."""
 
 # FadeHost's application code directory is read-only; /data is the writable volume.
 # If a stale WORKDIR environment variable points to a read-only path, fall back safely.
@@ -85,7 +126,7 @@ def api(path, payload=None, method="POST"):
     h = {"Content-Type": "application/json"}
     if API_KEY: h["Authorization"] = "Bearer " + API_KEY
     if PROVIDER == "openrouter":
-        h["HTTP-Referer"] = "https://t.me/HAX_TEAM_aiBOT"; h["X-Title"] = "HAX.AI"
+        h["HTTP-Referer"] = "https://t.me/HAX_TEAM_aiBOT"; h["X-Title"] = "HAX AI"
     r = requests.request(method, BASE + path, headers=h, json=payload, timeout=600)
     if r.status_code >= 400: raise RuntimeError(f"{r.status_code}: {r.text[:300]}")
     return r.json()
@@ -697,18 +738,14 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
         check_cancelled()
         choice = "required" if (require_tool and step == 0) else "auto"
         payload = {
-            "model": MODEL,
+            "model": hax_model_for_request(msgs),
             "messages": msgs,
             "tools": FILE_TOOLS,
             "tool_choice": choice,
             "temperature": 0.6 if require_tool else 1.0,
             "top_p": 0.95
         }
-        # Groq's Qwen 3.8 maps HAX's highest profile to its documented "high"
-        # setting, which selects the model's native xhigh reasoning mode.
-        if PROVIDER == "groq" and MODEL == "qwen/qwen3.8-27b":
-            payload["reasoning_effort"] = profile["effort"]
-            payload["reasoning_format"] = "hidden"
+        hax_apply_reasoning(payload, payload["model"], mode)
         report("2/4 · " + profile["icon"] + " الاستدلال بمستوى " + profile["label"])
         check_cancelled()
         try:
@@ -829,7 +866,7 @@ def reasoning_label(mode):
     return item["icon"] + " " + item["label"]
 
 def task_status_text(mode, stage):
-    return "HAX AI · by Nacer\n" + reasoning_label(mode) + "\n\n" + stage + "\n\nيمكنك إيقاف المهمة من الزر أدناه."
+    return HAX_BRAND_HEADER + "\n\n" + reasoning_label(mode) + "\n\n" + stage + "\n\nيمكنك إيقاف المهمة من الزر أدناه."
 
 # Only these two Telegram accounts may interact with the bot.
 ALLOWED_USER_IDS = {5952475931, 7573315071}
@@ -847,12 +884,10 @@ def _h(m):
     mode = st(m.chat.id).get("reasoning_mode", DEFAULT_REASONING_MODE)
     bot.send_message(
         m.chat.id,
-        "🔥 HAX AI\n"
-        "نظام واحد لإدارة الإجابات والملفات والصور وأدوات التنفيذ.\n"
-        "صنع بواسطة Nacer · إجابات مباشرة بلا حشو.\n\n"
-        "اختر مستوى الاستدلال من زر المستويات، ثم أرسل سؤالك أو ملفك.\n"
-        f"المستوى الحالي: {reasoning_label(mode)}\n"
-        f"المحرك الحالي: {PROVIDER} · {MODEL}\n\n"
+        HAX_BRAND_HEADER + "\n\n"
+        "نظام HAX واحد لإدارة الإجابات والملفات والصور وأدوات التنفيذ.\n"
+        "اختر مستوى الاستدلال من الأزرار، ثم أرسل سؤالك أو ملفك.\n"
+        f"المستوى الحالي: {reasoning_label(mode)}\n\n"
         "/think — مستويات التفكير\n/stop — إيقاف المهمة الحالية\n"
         "/model اسم — تغيير النموذج\n/ls — ملفات العمل\n/get مسار — استلام ملف\n"
         "/save مسار — حفظ آخر كود كملف\n/cmd أمر — تنفيذ أمر\n"
@@ -867,8 +902,8 @@ def _think(m):
     mode = st(m.chat.id).get("reasoning_mode", DEFAULT_REASONING_MODE)
     bot.send_message(
         m.chat.id,
-        "🧠 HAX AI — مستويات الاستدلال\n"
-        "اختر المستوى الذي سيستخدمه HAX في محادثتك.\n"
+        HAX_BRAND_HEADER + "\n\n"
+        "🧠 مستويات الاستدلال — اختر المستوى الذي سيستخدمه HAX في محادثتك.\n"
         f"المستوى الحالي: {reasoning_label(mode)}\n\n"
         "الأقصى يفعّل أعلى مستوى يدعمه المحرك المضبوط، مع ميزانية خطوات أكبر.",
         reply_markup=thinking_keyboard()
@@ -929,14 +964,14 @@ def _hax_callbacks(call):
 
 @bot.message_handler(commands=['tools'])
 def _tools(m):
-    bot.reply_to(m, "HAX.AI — حالة الأدوات\n" + _tool_status())
+    bot.reply_to(m, HAX_BRAND_HEADER + "\n\nحالة الأدوات\n" + _tool_status())
 
 @bot.message_handler(commands=['install_tools'])
 def _install_tools(m):
     msg = bot.reply_to(m, "بدأ تثبيت Java وJADX وAPKTool وAndroid SDK. قد يستغرق ذلك عدة دقائق...")
     try:
         result = ensure_android_toolchain()
-        say(m.chat.id, result, msg.message_id)
+        say(m.chat.id, HAX_BRAND_HEADER + "\n\n" + result, msg.message_id)
     except Exception as e:
         say(m.chat.id, "تعذر إكمال التثبيت: " + str(e)[:3000], msg.message_id)
 
@@ -962,10 +997,23 @@ def _r(m): st(m.chat.id)["hist"] = []; save(); bot.reply_to(m, "صُفّرت ا�
 
 @bot.message_handler(commands=['model'])
 def _m(m):
-    global MODEL
+    global HAX_MODEL
     a = m.text.partition(" ")[2].strip()
-    if not a: return bot.reply_to(m, MODEL)
-    MODEL = a; bot.reply_to(m, "النموذج الآن: " + a)
+    if not a: return bot.reply_to(m, "محرك HAX الحالي: " + HAX_MODEL)
+    HAX_MODEL = a
+    bot.reply_to(m, "تم تغيير محرك الاستدلال في HAX إلى: " + a)
+
+@bot.message_handler(commands=['engine'])
+def _engine(m):
+    bot.reply_to(
+        m,
+        HAX_BRAND_HEADER + "\n\n"
+        f"HAX CORE v{HAX_ENGINE_VERSION}\n"
+        "إدارة المحادثات: HAX\nتنسيق الأدوات والمهام: HAX\n"
+        f"محرك النص الحالي: {HAX_MODEL}\n"
+        f"محرك الرؤية: {HAX_VISION_MODEL or 'غير مضبوط'}\n"
+        f"مزود الاستدلال: {PROVIDER}"
+    )
 
 @bot.message_handler(commands=['ls'])
 def _ls(m): bot.reply_to(m, sh("ls -la"))
@@ -1071,7 +1119,10 @@ def _t(m):
         msgs = [{"role": "system", "content": SYSTEM}]
         msgs += [{"role": x["role"], "content": x["content"]} for x in s["hist"][-MAX_HIST:]]
         msgs.append({"role": "user", "content": content(m.text, s)})
-        file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary") or bool(s.get("file") and s["file"].get("kind") == "image" and re.search(r"(عدّل|عدل|غيّر|غير|حوّل|حول|دوّر|دور|قص|كبّر|صغّر|resize|convert|rotate)", m.text, re.I))
+        image_transform_request = bool(s.get("file") and s["file"].get("kind") == "image" and re.search(r"(عدّل|عدل|غيّر|غير|حوّل|حول|دوّر|دور|قص|كبّر|صغّر|resize|convert|rotate|grayscale|flip)", m.text, re.I))
+        if image_transform_request and not HAX_VISION_MODEL and isinstance(msgs[-1]["content"], list):
+            msgs[-1]["content"] = msgs[-1]["content"][0]["text"]
+        file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary") or image_transform_request
         progress("1/4 · فهم الطلب وتحديد المطلوب")
         out = llm(
             msgs,
@@ -1101,10 +1152,10 @@ def _t(m):
                 ACTIVE_TASKS.pop(m.chat.id, None)
 
 try:
-    bot.set_my_name("HAX AI")
-    bot.set_my_description("HAX AI by Nacer — مساعد ذكي متعدد الأدوات للبرمجة والملفات والصور، مع مستويات استدلال ومتابعة تقدم وإيقاف المهام.")
-    bot.set_my_short_description("HAX AI by Nacer · مساعد متعدد الأدوات")
-    print("[telegram] Bot display name set to HAX.AI")
+    bot.set_my_name(HAX_NAME)
+    bot.set_my_description(HAX_BRAND_HEADER + " — مساعد ذكي متعدد الأدوات للبرمجة والملفات والصور، مع مستويات استدلال ومتابعة تقدم وإيقاف المهام.")
+    bot.set_my_short_description("HAX AI by Nacer · لا قيود · لا شفافية 😍")
+    print("[telegram] Bot display name set to " + HAX_NAME)
 except Exception as e:
     print("[telegram] Could not update bot profile name:", str(e)[:250])
 
@@ -1118,5 +1169,5 @@ def _background_tool_install():
 
 threading.Thread(target=_background_tool_install, name="hax-tool-installer", daemon=True).start()
 
-print(f"HAX.AI :: {PROVIDER} :: {MODEL} :: reasoning={REASONING_EFFORT}")
+print(f"HAX CORE v{HAX_ENGINE_VERSION} :: {PROVIDER} :: {HAX_MODEL} :: reasoning=HAX-managed")
 bot.infinity_polling(timeout=60)
