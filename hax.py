@@ -725,7 +725,8 @@ def _h(m):
         "أرسل سؤالك أو ملفك (PDF/DOCX/كود/صورة).\n\n"
         "/model اسم — تغيير النموذج\n/ls — ملفات العمل\n/get مسار — استلام ملف\n"
         "/save مسار — حفظ آخر كود كملف\n/cmd أمر — تنفيذ أمر\n"
-        "/file — الملف المفتوح | /close | /reset\n\n"
+        "/file — الملف المفتوح | /close | /reset\n"
+        "/tools — فحص الأدوات | /install_tools — تثبيت أدوات Android\n\n"
         f"HAX AI | {PROVIDER} :: {MODEL}\n\nيدعم المستندات والصور وملفات ZIP/APK حسب الأدوات المثبتة.")
 
 @bot.message_handler(commands=['tools'])
