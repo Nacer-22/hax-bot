@@ -742,6 +742,21 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
             check_cancelled()
             try:
                 name = call["function"]["name"]
+                labels = {
+                    "image_transform": "تعديل الصورة",
+                    "write_workspace_file": "إنشاء أو تحديث ملف",
+                    "replace_in_workspace_file": "تعديل محتوى الملف",
+                    "replace_document_text": "تعديل المستند",
+                    "set_spreadsheet_cell": "تحديث جدول البيانات",
+                    "zip_extract": "استخراج الأرشيف",
+                    "zip_create": "بناء ملف ZIP",
+                    "zip_replace_entry": "تحديث محتوى الأرشيف",
+                    "install_android_toolchain": "تثبيت أدوات Android",
+                    "run_workspace_tool": "تشغيل أداة المشروع",
+                    "read_workspace_file": "قراءة الملفات",
+                    "list_files": "استعراض مساحة العمل",
+                }
+                report("3/4 · " + labels.get(name, "تنفيذ أداة HAX") + "...")
                 args = json.loads(call["function"].get("arguments") or "{}")
                 result = run_file_tool(name, args)
             except InterruptedError:
