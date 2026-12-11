@@ -6,7 +6,7 @@ import requests, telebot
 BOT_TOKEN = os.getenv("BOT_TOKEN", "9011152797:AAEuljsLSCN_Mm1zyl0PX3kIDyTxCVQe7Jk")
 PROVIDER  = os.getenv("PROVIDER", "openrouter").lower()
 API_KEY   = os.getenv("API_KEY", "")
-MODEL     = os.getenv("MODEL", "deepseek/deepseek-chat-v3.1:free")
+MODEL     = os.getenv("MODEL", "openrouter/free")
 WORKDIR   = os.path.expanduser(os.getenv("WORKDIR", "/data/hax_workspace"))
 MAX_HIST, MAX_CHARS = 18, 40000
 
