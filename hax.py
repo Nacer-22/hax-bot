@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 # HAX TEAM AI — Telegram AI assistant
 import os, re, json, base64, subprocess
-import requests, telebot, shlex
+import requests, telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 PROVIDER  = os.getenv("PROVIDER", "openrouter").lower()
 API_KEY   = os.getenv("API_KEY", "").strip()
 MODEL     = os.getenv("MODEL", "deepseek/deepseek-chat-v3.1").strip()
-ADMIN_IDS = {int(x.strip()) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()}
 FEATURED_MODELS = [
     ("DeepSeek V4.1 Flash", "deepseek/deepseek-v4.1-flash"),
     ("Claude Sonnet 5", "anthropic/claude-sonnet-5"),
@@ -90,22 +89,9 @@ def content(text, s):
                 {"type": "image_url", "image_url": {"url": f"data:{f['mime']};base64,{f['b64']}"}}]
     return f"[الملف: {f['name']}]\n```\n{f.get('text','')[:MAX_CHARS]}\n```\n\n{text}"
 
-READ_ONLY_COMMANDS = {"pwd", "ls", "whoami", "uname", "df", "free", "uptime", "date", "cat", "head", "tail", "grep"}
-
-def admin_only(m):
-    if not m.from_user or m.from_user.id not in ADMIN_IDS:
-        bot.reply_to(m, "هذا الأمر للمدير فقط. أرسل /id لمعرفة رقمك ثم أضفه إلى ADMIN_IDS في Render.")
-        return False
-    return True
-
 def sh(c):
     try:
-        args = shlex.split(c)
-        if not args:
-            return "مثال: /cmd pwd"
-        if args[0] not in READ_ONLY_COMMANDS:
-            return "هذا الأمر غير مسموح. الأوامر المتاحة: " + ", ".join(sorted(READ_ONLY_COMMANDS))
-        p = subprocess.run(args, shell=False, cwd=WORKDIR, capture_output=True, text=True, timeout=30)
+        p = subprocess.run(c, shell=True, cwd=WORKDIR, capture_output=True, text=True, timeout=300)
         return (f"$ {c}\n" + (p.stdout + p.stderr)[-3500:]).strip() or f"$ {c}\n(بدون مخرجات)"
     except Exception as e: return f"خطأ: {e}"
 
@@ -121,8 +107,8 @@ def _h(m):
     bot.reply_to(m, "HAX TEAM AI\n"
         "أرسل سؤالك أو ملفك (PDF/DOCX/كود/صورة).\n\n"
         "/models — اختيار واحد من 3 نماذج AI\n/model اسم — تغيير النموذج\n"
-        "/ls — ملفات العمل (مدير)\n/get مسار — استلام ملف (مدير)\n"
-        "/save مسار — حفظ آخر كود كملف (مدير)\n/cmd أمر — أوامر تشخيص آمنة (مدير)\n/id — رقم حساب Telegram\n"
+        "/ls — ملفات العمل\n/get مسار — استلام ملف\n"
+        "/save مسار — حفظ آخر كود كملف\n/cmd أمر — تنفيذ أمر نظام\n/id — رقم حساب Telegram\n"
         "/file — الملف المفتوح | /close | /reset\n\n"
         f"{PROVIDER} :: {MODEL}")
 
@@ -131,7 +117,6 @@ def _r(m): st(m.chat.id)["hist"] = []; save(); bot.reply_to(m, "صُفّرت ا�
 
 @bot.message_handler(commands=['models'])
 def _models(m):
-    if not admin_only(m): return
     try:
         response = api("/models", method="GET")
         available = {x.get("id") for x in response.get("data", []) if isinstance(x, dict)}
@@ -152,8 +137,6 @@ MODEL_CHOICES = []
 @bot.callback_query_handler(func=lambda c: bool(c.data) and c.data.startswith("haxmodel:"))
 def _pick_model(c):
     global MODEL
-    if not c.from_user or c.from_user.id not in ADMIN_IDS:
-        return bot.answer_callback_query(c.id, "هذا الخيار للمدير فقط.", show_alert=True)
     try:
         index = int(c.data.split(":", 1)[1])
         name, selected = MODEL_CHOICES[index]
@@ -251,5 +234,4 @@ def _t(m):
         say(m.chat.id, f"خطأ: {e}", mid)
 
 print(f"HAX TEAM AI :: {PROVIDER} :: {MODEL}")
-print("Administrator IDs configured:", len(ADMIN_IDS))
 bot.infinity_polling(timeout=30, long_polling_timeout=30, skip_pending=True)
