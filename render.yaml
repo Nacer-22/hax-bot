@@ -1,0 +1,26 @@
+services:
+  - type: worker
+    name: hax-bot-stable
+    runtime: python
+    plan: 0.5c-512mb
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: python hax.py
+    autoDeploy: true
+    disk:
+      name: hax-bot-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: API_KEY
+        sync: false
+      - key: ADMIN_IDS
+        sync: false
+      - key: PROVIDER
+        value: openrouter
+      - key: MODEL
+        value: deepseek/deepseek-chat-v3.1
+      - key: WORKDIR
+        value: /var/data/hax_workspace
