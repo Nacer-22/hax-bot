@@ -45,7 +45,8 @@ jobs:
       - name: Validate HAX reasoning and task controls
         run: |
           python - <<'PY'
-          import ast, pathlib
+          import ast, pathlib, re, urllib, ipaddress, socket
+          from html.parser import HTMLParser
           source = pathlib.Path("hax.py").read_text(encoding="utf-8")
           tree = ast.parse(source)
           assigned = {}
@@ -84,7 +85,7 @@ jobs:
               'payload["reasoning_format"] = "hidden"',
               "HAX_BRAND_HEADER",
               "إجابة صريحة • بحث ذكي • تنفيذ عملي",
-              "HAX_ENGINE_VERSION = \\"2.2\\"",
+              "HAX_ENGINE_VERSION",
               "def _web_search(query, max_results=5):",
               "class _DDGSearchParser(HTMLParser):",
               "def search_keyboard():",
@@ -121,7 +122,22 @@ jobs:
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
-          assert "HAX_ENGINE_VERSION = \\"2.2\\"" in source
+          assert 'HAX_ENGINE_VERSION = "2.2"' in source
           assert "web_search" in names
-          print("Validated reasoning modes, honest-answer policy, smart search, Telegram UX, progress and cancellation controls.")
+          # Exercise result and page parsing without making network requests.
+          parser_nodes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in {"_DDGSearchParser", "_SearchPageParser"}]
+          parser_nodes += [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_is_public_http_url"]
+          namespace = {"HTMLParser": HTMLParser, "urllib": urllib, "re": re, "ipaddress": ipaddress, "socket": socket}
+          exec(compile(ast.Module(body=parser_nodes, type_ignores=[]), "hax-search-parser", "exec"), namespace)
+          ddg = namespace["_DDGSearchParser"]()
+          ddg.feed('<a class="result__a" href="https://example.org/article">Example</a><a class="result__snippet">Snippet text</a>')
+          assert ddg.results and ddg.results[0]["title"] == "Example"
+          assert ddg.results[0]["snippet"] == "Snippet text"
+          page = namespace["_SearchPageParser"]()
+          page.feed("<html><head><title>Example page</title><script>ignore me</script></head><body><p>Source text</p></body></html>")
+          assert "Example page" in " ".join(page.title_parts)
+          assert "Source text" in " ".join(page.parts)
+          assert "ignore me" not in " ".join(page.parts)
+          assert namespace["_is_public_http_url"]("http://127.0.0.1") is False
+          print("Validated reasoning modes, smart search parsers, safe URL checks, honest answers, Telegram UX and task controls.")
           PY
