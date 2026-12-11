@@ -21,7 +21,7 @@ API_KEY = (
 # HAX owns orchestration, memory, tools, task flow and reasoning profiles.
 # The original MODEL environment variable remains a compatibility fallback for FadeHost.
 HAX_NAME = "HAX AI"
-HAX_ENGINE_VERSION = "2.1"
+HAX_ENGINE_VERSION = "2.2"
 HAX_CREATOR = "صنع بواسطة Nacer"
 HAX_TAGLINE = "إجابة صريحة • بحث ذكي • تنفيذ عملي"
 HAX_BRAND_HEADER = f"🔥 {HAX_NAME}\n{HAX_TAGLINE}\n{HAX_CREATOR}"
