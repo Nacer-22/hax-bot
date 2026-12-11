@@ -192,7 +192,18 @@ def _refresh_tool_paths():
     bindir = os.path.join(TOOLS_DIR, "bin")
     sdk_cmd = os.path.join(ANDROID_SDK_ROOT, "cmdline-tools", "latest", "bin")
     sdk_platform = os.path.join(ANDROID_SDK_ROOT, "platform-tools")
-    paths = [bindir, sdk_cmd, sdk_platform]
+    jadx_bin = os.path.join(TOOLS_DIR, "jadx", "bin")
+    build_tools_root = os.path.join(ANDROID_SDK_ROOT, "build-tools")
+    build_tools = []
+    if os.path.isdir(build_tools_root):
+        build_tools = sorted(
+            [os.path.join(build_tools_root, name) for name in os.listdir(build_tools_root)
+             if os.path.isdir(os.path.join(build_tools_root, name))],
+            key=lambda path: tuple(int(x) if x.isdigit() else 0 for x in re.findall(r"\\d+", os.path.basename(path)))
+        )
+    paths = [bindir, jadx_bin, sdk_cmd, sdk_platform]
+    if build_tools:
+        paths.insert(0, build_tools[-1])
     jdk = os.path.join(TOOLS_DIR, "jdk17")
     if os.path.isfile(os.path.join(jdk, "bin", "java")):
         os.environ["JAVA_HOME"] = jdk
