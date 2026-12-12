@@ -441,7 +441,6 @@ def hax_training_count():
         return sum(1 for line in stream if line.strip())
 
 def api(path, payload=None, method="POST"):
-def api(path, payload=None, method="POST"):
     h = {"Content-Type": "application/json"}
     if not API_KEY:
         raise RuntimeError("مفتاح API غير مضبوط. أضف API_KEY أو GROQ_API_KEY في إعدادات الاستضافة.")
