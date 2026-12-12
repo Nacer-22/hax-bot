@@ -441,6 +441,7 @@ def hax_training_count():
         return sum(1 for line in stream if line.strip())
 
 def api(path, payload=None, method="POST"):
+def api(path, payload=None, method="POST"):
     h = {"Content-Type": "application/json"}
     if not API_KEY:
         raise RuntimeError("مفتاح API غير مضبوط. أضف API_KEY أو GROQ_API_KEY في إعدادات الاستضافة.")
@@ -452,11 +453,11 @@ def api(path, payload=None, method="POST"):
     last_error = None
     for attempt in range(3):
         try:
-            # تقليل السياق لتجنب حد الرموز المجاني
+            # 1. تقليص السياق للحفاظ على المساحة
             if payload and "messages" in payload and len(payload["messages"]) > 6:
                 payload["messages"] = [payload["messages"][0]] + payload["messages"][-5:]
 
-            # ذكاء اصطناعي لتقليل استدعاء الأدوات غير الضرورية
+            # 2. ذكاء اصطناعي لاختيار الأدوات المطلوبة فقط
             last_msg_content = ""
             if payload.get("messages"):
                 last_user = next((m for m in reversed(payload["messages"]) if m.get("role") == "user"), None)
@@ -464,20 +465,25 @@ def api(path, payload=None, method="POST"):
                     content = last_user.get("content", "")
                     last_msg_content = str(content).lower() if isinstance(content, str) else ""
 
+            # كلمات تدل على الحاجة للبحث أو الصور
             needs_search = any(kw in last_msg_content for kw in ["بحث", "ما هو", "متى", "كيف", "اخبار", "news", "search", "what is", "who"])
             needs_image = any(kw in last_msg_content for kw in ["صورة", "ارسم", "صور", "image", "draw", "picture", "photo"])
 
+            # تصفية الأدوات لإرسال الحد الأدنى المطلوب
             if "tools" in payload:
                 keep_tools = []
                 for tool in payload["tools"]:
                     name = tool.get("function", {}).get("name", "")
+                    # نحتفظ بأدوات الملفات دائماً لأنها ضرورية لعمل البوت
                     if name in ("list_files", "read_workspace_file", "write_workspace_file", "replace_in_workspace_file", "file_info", "zip_list", "zip_extract", "zip_create"):
                         keep_tools.append(tool)
+                    # نضيف البحث فقط إذا طلبه المستخدم
                     elif name == "web_search" and needs_search:
                         keep_tools.append(tool)
+                    # نضيف الصور فقط إذا طلبها المستخدم
                     elif name in ("image_generate", "image_edit") and needs_image:
                         keep_tools.append(tool)
-
+                
                 payload["tools"] = keep_tools
 
             response = requests.request(
@@ -494,12 +500,15 @@ def api(path, payload=None, method="POST"):
 
         body = response.text or ""
         lower_body = body.lower()
+        
+        # التعامل مع أخطاء Groq الخاصة بالحدود
         is_itpm = (
             PROVIDER == "groq"
             and ("input tokens per minute" in lower_body or "itpm" in lower_body)
         )
         if is_itpm:
             raise RuntimeError(f"{response.status_code}: {body[:1200]}")
+            
         if response.status_code == 429 and attempt < 2:
             retry_after = response.headers.get("Retry-After", "")
             try:
@@ -508,28 +517,25 @@ def api(path, payload=None, method="POST"):
                 delay = 1.5 * (attempt + 1)
             time.sleep(delay)
             continue
+            
         if 500 <= response.status_code <= 599 and attempt < 2:
             time.sleep(1.0 + attempt)
             continue
+            
         if response.status_code >= 400:
             raise RuntimeError(f"{response.status_code}: {body[:1200]}")
+            
         try:
             result = response.json()
         except ValueError as exc:
             raise RuntimeError("أعاد مزود الذكاء استجابة غير صالحة بدلاً من JSON.") from exc
+            
         if not isinstance(result, dict):
             raise RuntimeError("صيغة استجابة مزود الذكاء غير متوقعة.")
+            
         return result
 
     raise RuntimeError("تعذر إكمال الاتصال بمزود الذكاء بعد محاولات تلقائية.") from last_error
-
-def hax_friendly_error(exc):
-    raw = str(exc or "")
-    low = raw.lower()
-    if raw.startswith("وصل طلب Groq إلى حد رموز الإدخال في الدقيقة"):
-        return raw
-    if _is_groq_itpm_error(exc):
-        return _itpm_friendly_error(exc)
     # Keep image-provider diagnostics separate from Groq text-provider limits.
     if "cloudflare workers ai" in low:
         match = re.search(r"HTTP\s+(\d{3})", raw, re.IGNORECASE)
