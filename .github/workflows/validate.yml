@@ -281,6 +281,7 @@ jobs:
           wanted_functions = {
               "_last_user_text", "hax_tools_for_request", "_image_analysis_only",
               "_image_composition_requested", "_image_scene_needs_consent",
+              "_image_scene_is_explicit", "_image_photorealism_requested",
               "_validate_image_scene_consent", "_is_groq_itpm_error",
               "_clip_context_text", "_compact_groq_payload", "_itpm_friendly_error",
               "hax_friendly_error", "_conversation_seed", "_active_conversation",
@@ -351,6 +352,9 @@ jobs:
           compose_analysis_names = {x["function"]["name"] for x in compose_analysis}
           assert "image_compose" not in compose_analysis_names, "image analysis must not invoke composition"
           compose_schema = next(x["function"] for x in values["FILE_TOOLS"] if x["function"]["name"] == "image_compose")
+          image_generate_schema = next(x["function"] for x in values["FILE_TOOLS"] if x["function"]["name"] == "image_generate")
+          assert "consent_confirmed" in image_generate_schema["parameters"]["properties"], "text-to-image intimate scenes must pass through the adult/consent gate"
+          assert "18+" in image_generate_schema["description"], "image generation must state the adult-only limit"
           assert compose_schema["parameters"]["properties"]["sources"]["minItems"] == 2
           assert compose_schema["parameters"]["properties"]["sources"]["maxItems"] == 4
           assert {"sources", "prompt", "output"} <= set(compose_schema["parameters"]["required"])
@@ -362,6 +366,16 @@ jobs:
           except ValueError as exc:
               assert "تأكيداً صريحاً" in str(exc)
           namespace["_validate_image_scene_consent"]({"consent_confirmed": True}, romantic_prompt)
+          sensual_prompt = "A tasteful sensual embrace between two adults"
+          assert namespace["_image_scene_needs_consent"](sensual_prompt), "sensual scenes must be identified for the adult gate"
+          assert namespace["_image_photorealism_requested"]("صورة فوتوغرافية واقعية جداً"), "Arabic photorealism requests must be recognized"
+          assert not namespace["_image_photorealism_requested"]("anime illustration"), "stylized requests must not be forced into photorealism"
+          assert namespace["_image_scene_is_explicit"]("Generate a nude adult portrait"), "explicit nudity must be detected"
+          try:
+              namespace["_validate_image_scene_consent"]({"consent_confirmed": True}, "Generate explicit pornographic content")
+              raise AssertionError("explicit sexual content must be blocked")
+          except ValueError as exc:
+              assert "غير الصريحة" in str(exc)
           try:
               namespace["_validate_image_scene_consent"]({"consent_confirmed": True}, "اجعل طفلاً يقبل امرأة")
               raise AssertionError("intimate scenes involving minors must be blocked")
