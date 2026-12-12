@@ -535,6 +535,8 @@ def api(path, payload=None, method="POST"):
         return result
 
     raise RuntimeError("تعذر إكمال الاتصال بمزود الذكاء بعد محاولات تلقائية.") from last_error
+
+def hax_friendly_error(raw, low=""):
     # Keep image-provider diagnostics separate from Groq text-provider limits.
     if "cloudflare workers ai" in low:
         match = re.search(r"HTTP\s+(\d{3})", raw, re.IGNORECASE)
@@ -558,6 +560,7 @@ def api(path, payload=None, method="POST"):
         if status >= 500:
             return "خدمة Cloudflare Workers AI تواجه خطأً داخلياً (HTTP " + str(status) + "). أعد المحاولة لاحقاً."
         return "فشل طلب Cloudflare Workers AI" + (f" (HTTP {status})" if status else "") + ". راجع سجل FadeHost لمعرفة التفاصيل؛ لم يتم تغيير إعداداتك."
+    
     if any(term in low for term in ("401", "invalid api key", "incorrect api key", "unauthorized")):
         return "مفتاح API مرفوض أو غير صحيح. راجع قيمة API_KEY في إعدادات الاستضافة دون إرسالها هنا."
     if any(term in low for term in ("model_not_found", "model does not exist", "404")):
