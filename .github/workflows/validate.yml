@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - "hax.py"
+      - "image_server.py"
+      - "requirements-image-server.txt"
+      - "IMAGE_ENGINE_SETUP.md"
       - ".github/workflows/validate.yml"
   workflow_dispatch:
 jobs:
