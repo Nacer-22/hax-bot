@@ -875,6 +875,7 @@ def _image_sources(args, source=None):
 
 def _cloudflare_image_part(source, index):
     """Convert a supported image into a PNG reference part named input_image_0 through input_image_3."""
+    # Cloudflare requires every reference to be strictly smaller than 512x512.
     src = workspace_path(source)
     if not os.path.isfile(src):
         raise ValueError("الصورة المرجعية غير موجودة داخل مساحة HAX: " + str(source))
