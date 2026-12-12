@@ -601,14 +601,14 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
             })
         has_uploaded_image = "مسار نسخة الصورة داخل مساحة العمل" in text
         image_create_intent = bool(re.search(
-            r"(أنشئ|انشئ|إنشاء|انشاء|اصنع|صمّم|صمم|ولّد|ولد|ارسم|ارسملي|generate|create|draw|make|design).{0,70}(صورة|صور|image|picture|illustration|wallpaper|logo|شعار|بوستر|ملصق|رسم|لوحة)|"
-            r"(صورة|image|picture|شعار|بوستر|ملصق|لوحة).{0,50}(أنشئ|انشئ|اصنع|صمّم|صمم|ولّد|ولد|ارسم|generate|create|draw)|"
-            r"(ارسم\\s*(?:لي)?\\s*\\S+|draw\\s+(?:me\\s+)?\\S+|"
-            r"(أريد|اريد|أبغى|ابغى|ارغب في).{0,20}(صورة|شعار|رسم|لوحة))",
+            r"(أنشئ|انشئ|إنشاء|انشاء|اصنع|صمّم|صمم|ولّد|ولد|ارسم|ارسملي|صايب|صايبلي|ديرلي|اعمل|اعمللي|generate|create|draw|make|design).{0,70}(صورة|صور|image|picture|illustration|wallpaper|logo|شعار|بوستر|ملصق|رسم|لوحة)|"
+            r"(صورة|image|picture|شعار|بوستر|ملصق|لوحة).{0,50}(أنشئ|انشئ|اصنع|صمّم|صمم|ولّد|ولد|ارسم|صايب|ديرلي|اعمل|generate|create|draw)|"
+            r"(ارسم\\s*(?:لي)?\\s*\\S+|ارسملي\\s*\\S+|draw\\s+(?:me\\s+)?\\S+|"
+            r"(أريد|اريد|أبغى|ابغى|ارغب في|ديرلي|اعمللي).{0,20}(صورة|شعار|رسم|لوحة))",
             low, re.I
         ))
         image_edit_intent = has_uploaded_image and bool(re.search(
-            r"(عدّل|عدل|غيّر|غير|حوّل|حول|استبدل|أزل|ازل|احذف|أضف|اضف|اجعل|بدّل|بدل|حسّن|حسن|رتّب|رتب|أعد تصميم|اعد تصميم|remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make|turn|background|style)",
+            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make|turn|background|style)",
             low, re.I
         ))
         if image_create_intent:
@@ -2279,14 +2279,14 @@ def _t(m):
         msgs.append({"role": "user", "content": content(m.text, s)})
         image_transform_request = bool(s.get("file") and s["file"].get("kind") == "image" and re.search(r"(عدّل|عدل|غيّر|غير|حوّل|حول|دوّر|دور|قص|كبّر|صغّر|resize|convert|rotate|grayscale|flip)", m.text, re.I))
         image_generation_request = bool(re.search(
-            r"(أنشئ|انشئ|إنشاء|انشاء|اصنع|صمّم|صمم|ولّد|ولد|ارسم|ارسملي|generate|create|draw|make|design).{0,70}(صورة|صور|image|picture|illustration|wallpaper|logo|شعار|بوستر|ملصق|رسم|لوحة)|"
-            r"(صورة|image|picture|شعار|بوستر|ملصق|لوحة).{0,50}(أنشئ|انشئ|اصنع|صمّم|صمم|ولّد|ولد|ارسم|generate|create|draw)|"
-            r"(ارسم\\s*(?:لي)?\\s*\\S+|draw\\s+(?:me\\s+)?\\S+|"
-            r"(أريد|اريد|أبغى|ابغى|ارغب في).{0,20}(صورة|شعار|رسم|لوحة))",
+            r"(أنشئ|انشئ|إنشاء|انشاء|اصنع|صمّم|صمم|ولّد|ولد|ارسم|ارسملي|صايب|صايبلي|ديرلي|اعمل|اعمللي|generate|create|draw|make|design).{0,70}(صورة|صور|image|picture|illustration|wallpaper|logo|شعار|بوستر|ملصق|رسم|لوحة)|"
+            r"(صورة|image|picture|شعار|بوستر|ملصق|لوحة).{0,50}(أنشئ|انشئ|اصنع|صمّم|صمم|ولّد|ولد|ارسم|صايب|ديرلي|اعمل|generate|create|draw)|"
+            r"(ارسم\\s*(?:لي)?\\s*\\S+|ارسملي\\s*\\S+|draw\\s+(?:me\\s+)?\\S+|"
+            r"(أريد|اريد|أبغى|ابغى|ارغب في|ديرلي|اعمللي).{0,20}(صورة|شعار|رسم|لوحة))",
             m.text, re.I
         ))
         image_edit_request = bool(s.get("file") and s["file"].get("kind") == "image" and re.search(
-            r"(عدّل|عدل|غيّر|غير|حوّل|حول|استبدل|أزل|ازل|احذف|أضف|اضف|اجعل|بدّل|بدل|حسّن|حسن|رتّب|رتب|أعد تصميم|اعد تصميم|remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make|turn|background|style)",
+            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make|turn|background|style)",
             m.text, re.I
         ))
         if image_transform_request and not HAX_VISION_MODEL and not (PROVIDER == "groq" and HAX_MODEL == "qwen/qwen3.8-27b") and isinstance(msgs[-1]["content"], list):
