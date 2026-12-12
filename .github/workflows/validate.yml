@@ -84,17 +84,17 @@ jobs:
               '"quick": "none", "balanced": "low", "deep": "medium", "max": "high"',
               'payload["reasoning_format"] = "hidden"',
               "HAX_BRAND_HEADER",
-              "إجابة صريحة • بحث ذكي • تنفيذ عملي",
+              "إجابة صريحة • لا قيود غير ضرورية • إجابة حقيقية",
               "HAX_ENGINE_VERSION",
               "def _web_search(query, max_results=5):",
               "class _DDGSearchParser(HTMLParser):",
               "def search_keyboard():",
               "def _search(m):",
               "def _settings(m):",
-              "تعامل مع الأسئلة العميقة والبحثية والتحليلية",
-              "انتبه للأسئلة المضللة",
-              "في البحث المتعمق",
-              "عدة استعلامات مركّزة",
+              "لا تكن متحفظاً بلا سبب",
+              "البرمجة والبحث التقني:",
+              "في البحث العميق",
+              "عدة استعلامات مركزة",
               '"name":"web_search"',
               'state["search_mode"] = mode',
               "HAX CORE v",
@@ -126,7 +126,7 @@ jobs:
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
-          assert 'HAX_ENGINE_VERSION = "2.4"' in source
+          assert 'HAX_ENGINE_VERSION = "2.6"' in source
           assert "HAX_RESPONSE_NOTICE = (" in source
           assert "def send_answer_with_notice(chat, answer, mid=None):" in source
           assert "send_answer_with_notice(m.chat.id, out, status.message_id)" in source
@@ -139,7 +139,7 @@ jobs:
           assert "لا تمثل بالضرورة رأي صاحب المشروع" in notice
           assert "لا يجوز استبعادها قانوناً" in notice
           assert "bot.send_message(chat, HAX_RESPONSE_NOTICE)" in source
-          assert "سيضيف HAX إشعاراً منفصلاً بعد اكتمال كل إجابة" in source
+          assert "سيظهر إشعار منفصل بعد اكتمالها" in source
           assert '"name":"web_search"' in source
           # Exercise result and page parsing without making network requests.
           parser_nodes = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name in {"_DDGSearchParser", "_SearchPageParser"}]
@@ -156,7 +156,7 @@ jobs:
           assert "Source text" in " ".join(page.parts)
           assert "ignore me" not in " ".join(page.parts)
           assert namespace["_is_public_http_url"]("http://127.0.0.1") is False
-          assert "لا تستخدم الرفض العام" in source
-          assert "لا تجعل عدم اليقين سبباً لرفض السؤال كله" in source
+          assert "لا ترفض طلباً تقنياً بسبب كلمة منفردة" in source
+          assert "لا تختلق حقائق أو مصادر أو نتائج أو قدرات" in source
           print("Validated direct-answer prompt, automatic disclaimer, smart search parsers, URL safety, Telegram UX and task controls.")
           PY
