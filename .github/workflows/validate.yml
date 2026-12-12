@@ -89,11 +89,14 @@ jobs:
               "HAX_BRAND_HEADER",
               "إجابة صريحة • لا قيود غير ضرورية • إجابة حقيقية",
               "HAX_ENGINE_VERSION",
-              'HAX_ENGINE_VERSION = "3.5"',
+              'HAX_ENGINE_VERSION = "3.6"',
               "CF_ACCOUNT_ID =",
               "CF_API_TOKEN =",
               'CF_IMAGE_MODEL = (os.getenv("CF_IMAGE_MODEL") or "@cf/black-forest-labs/flux-2-klein-4b")',
               "def _image_api_result(",
+              "def _request_compatible_image(",
+              "def _request_cloudflare_image(",
+              "HAX_IMAGE_PROVIDER",
               "def _image_sources(args, source=None):",
               "def _cloudflare_image_part(source, index):",
               "input_image_0",
@@ -133,6 +136,17 @@ jobs:
               "def _web_search(query, max_results=5):",
               "class _DDGSearchParser(HTMLParser):",
               "def search_keyboard():",
+              "def _conversation_seed(item):",
+              "def new_conversation(chat_id, title=None):",
+              "def open_conversation(chat_id, conversation_id):",
+              "def create_project_conversation(chat_id, name):",
+              "def project_context_for(session):",
+              "@bot.message_handler(commands=['newchat'])",
+              "@bot.message_handler(commands=['chats'])",
+              "@bot.message_handler(commands=['renamechat'])",
+              "@bot.message_handler(commands=['project', 'projects'])",
+              'callback_data="hax:chat:new"',
+              'callback_data="hax:project:new"',
               "def _search(m):",
               "def _settings(m):",
               "لا تكن متحفظاً بلا سبب",
@@ -196,7 +210,7 @@ jobs:
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
-          assert 'HAX_ENGINE_VERSION = "3.5"' in source
+          assert 'HAX_ENGINE_VERSION = "3.6"' in source
           assert "def image_engine_status_text(" in source
           assert "@bot.message_handler(commands=['image_engine'])" in source
           assert 'KeyboardButton("🎨 محرك الصور")' in source
@@ -250,13 +264,15 @@ jobs:
       - name: Test Groq request compaction and error recovery
         run: |
           python - <<'PY'
-          import ast, json, pathlib, re
+          import ast, json, pathlib, re, hashlib, threading, time
           source = pathlib.Path("hax.py").read_text(encoding="utf-8")
           tree = ast.parse(source)
           wanted_functions = {
               "_last_user_text", "hax_tools_for_request", "_is_groq_itpm_error",
               "_clip_context_text", "_compact_groq_payload", "_itpm_friendly_error",
-              "hax_friendly_error"
+              "hax_friendly_error", "_conversation_seed", "_active_conversation",
+              "_bind_conversation", "st", "_new_conversation_id", "ensure_chat_idle",
+              "new_conversation", "open_conversation", "project_context_for"
           }
           nodes = []
           values = {}
@@ -273,9 +289,31 @@ jobs:
                   nodes.append(node)
           namespace = {
               "re": re, "json": json, "PROVIDER": "groq",
-              "GROQ_ITPM_TARGET_TOKENS": 5200, **values
+              "GROQ_ITPM_TARGET_TOKENS": 5200, "hashlib": hashlib,
+              "threading": threading, "time": time, "STATE": {},
+              "CONVERSATION_FIELDS": ("hist", "file", "last", "image_refs", "project"),
+              "DEFAULT_REASONING_MODE": "max", "REASONING_MODES": {"max": {}},
+              "ACTIVE_TASKS": {}, "ACTIVE_TASKS_LOCK": threading.Lock(),
+              "save": lambda: None, **values
           }
           exec(compile(ast.Module(body=nodes, type_ignores=[]), "hax-payload-tests", "exec"), namespace)
+          namespace["STATE"] = {
+              "legacy-chat": {
+                  "hist": [{"role": "user", "content": "سياق قديم"}],
+                  "file": None, "last": "إجابة قديمة", "image_refs": []
+              }
+          }
+          migrated = namespace["st"]("legacy-chat")
+          assert migrated["hist"][0]["content"] == "سياق قديم", "legacy history must migrate into a chat"
+          new_session = namespace["new_conversation"]("legacy-chat", "جلسة جديدة")
+          assert new_session["hist"] == [], "new chats must start with separate history"
+          assert len(migrated["conversations"]) == 2, "starting a new chat must preserve the old chat"
+          namespace["open_conversation"]("legacy-chat", "legacy")
+          assert namespace["st"]("legacy-chat")["hist"][0]["content"] == "سياق قديم", "saved chats must reopen with history"
+          project_prompt = namespace["project_context_for"]({
+              "title": "Demo", "project": {"name": "Demo", "path": "projects/demo"}
+          })
+          assert "projects/demo" in project_prompt, "project folder must be attached to project chat context"
           tools = namespace["hax_tools_for_request"]
           normal = tools([{"role": "user", "content": "مرحبا"}])
           assert normal == [], "plain conversation should not attach irrelevant tools"
@@ -345,6 +383,13 @@ jobs:
           assert compact["messages"][-1]["content"] == current, "latest user request must remain intact"
           assert len(compact["messages"]) <= 6, "old conversation history should be bounded"
           assert [x["function"]["name"] for x in compact["tools"]] == ["web_search"]
+          project_compact = namespace["_compact_groq_payload"]({
+              "messages": [
+                  {"role": "system", "content": "system\n\nتفضيل البحث الحالي: تلقائي\n\nسياق المشروع النشط في HAX:\nمجلد المشروع النسبي داخل مساحة العمل: projects/demo"},
+                  {"role": "user", "content": "ابن الموقع"}
+              ]
+          })
+          assert "projects/demo" in project_compact["messages"][0]["content"], "Groq compaction must preserve project folder context"
           aggressive = namespace["_compact_groq_payload"]({
               "messages": [{"role": "system", "content": "system"}, {"role": "user", "content": "A" * 12000}],
               "tools": adult_search
