@@ -163,8 +163,9 @@ SYSTEM = """أنت HAX AI من صنع Nacer: مساعد عام ذكي، محاو
 إنشاء الصور وتعديلها:
 - عند طلب صورة جديدة، استخدم image_generate وأنشئ ملف الصورة فعلياً؛ لا تكتفِ بوصف أو prompt نصي.
 - عند إرفاق صورة وطلب تعديلها، استخدم image_edit مباشرة حتى لو صيغ الطلب بلهجة عامية أو بوصف طبيعي مثل «خلّيها»، «حط»، «شيل»، «بدّل»، «make it» أو «turn it into». لا تشترط كلمات تقنية محددة.
-- عند وجود عدة صور مرفقة، مرّر جميع مساراتها بالترتيب في sources (حتى 4 صور) كي يستطيع المحرك دمجها أو نقل الأسلوب أو العناصر بينها. استخدم source فقط عند وجود صورة واحدة.
-- حوّل كلام العميل إلى تعليمات تحرير واضحة ومباشرة، وطبّق كل تغيير طلبه دون إضافة تغييرات من عندك. حافظ على الأشخاص والهوية والتكوين والعناصر التي لم يطلب تغييرها، ولا تغيّر الخلفية أو الملابس أو النصوص أو الألوان إلا وفق الطلب.
+- عند وجود صورتين أو أكثر وطلب العميل وضع الأشخاص معاً أو دمجهم في مشهد، استخدم image_compose حصراً لهذا المسار، ومرّر جميع الصور مرتبة كما أُرسلت. أنشئ لقطة فوتوغرافية واحدة متكاملة، لا كولاج، مع الحفاظ قدر الإمكان على ملامح وهوية كل شخص وتفاصيله.
+- عند وجود صورة واحدة وطلب تعديلها، استخدم image_edit. حوّل كلام العميل إلى تعليمات تحرير واضحة ومباشرة، وطبّق كل تغيير طلبه دون إضافات. حافظ على الأشخاص والهوية والتكوين والعناصر التي لم يطلب تغييرها.
+- في التقبيل أو المشاهد الرومانسية/الحميمة لأشخاص حقيقيين يمكن التعرف عليهم، لا تنفّذ قبل تأكيد صريح بأن جميعهم بالغون وموافقون. لا تضبط consent_confirmed=true من تلقاء نفسك، ولا تنشئ مشاهد رومانسية/جنسية لقاصرين.
 - للعمليات البسيطة الحتمية فقط (تغيير الحجم/الدوران/التحويل/الأبيض والأسود دون تعديل دلالي) استخدم image_transform.
 - نفّذ الطلب الواضح مباشرة دون أسئلة شكلية أو شرح زائد. سيرسل HAX ملف الصورة الناتج تلقائياً. قد تختلف النتيجة التوليدية عن الأصل ولا يمكن ضمان تطابق كل بكسل أو تنفيذ كل تفصيل حرفياً. لا تدّع النجاح قبل وجود الملف وإرساله. لا تتجاوز ضوابط السلامة أو قيود مزود الصور.
 
@@ -776,7 +777,8 @@ FILE_TOOLS = [
     {"type":"function","function":{"name":"zip_create","description":"Create a ZIP archive from workspace files.","parameters":{"type":"object","properties":{"output":{"type":"string"},"files":{"type":"array","items":{"type":"string"}}},"required":["output","files"]}}},
     {"type":"function","function":{"name":"zip_replace_entry","description":"Replace or add one entry inside ZIP/APK archive. Repacking APK invalidates its old signature.","parameters":{"type":"object","properties":{"archive":{"type":"string"},"entry":{"type":"string"},"source":{"type":"string"}},"required":["archive","entry","source"]}}},
     {"type":"function","function":{"name":"image_generate","description":"Generate a new image from the user prompt through the configured image generation API. Create the actual image file instead of returning only a description or prompt.","parameters":{"type":"object","properties":{"prompt":{"type":"string"},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]}},"required":["prompt","output"]}}},
-    {"type":"function","function":{"name":"image_edit","description":"Edit one or up to four uploaded/reference images. Follow the user's requested changes precisely, preserve all unmentioned content, and do not invent extra changes. Use sources in the same order as the attachment paths; source remains supported for older calls.","parameters":{"type":"object","properties":{"source":{"type":"string","description":"Single source path (legacy-compatible)."},"sources":{"type":"array","maxItems":4,"items":{"type":"string"},"description":"Up to four source image paths, in attachment order."},"prompt":{"type":"string","description":"Detailed, literal edit instruction from the user."},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]}},"required":["prompt","output"]}}},
+    {"type":"function","function":{"name":"image_edit","description":"Edit one or up to four uploaded/reference images. Follow the user's requested changes precisely, preserve all unmentioned content, and do not invent extra changes. Use sources in the same order as the attachment paths; source remains supported for older calls. Set consent_confirmed=true only when the user explicitly confirms every identifiable person in a romantic/intimate scene is an adult and consents.","parameters":{"type":"object","properties":{"source":{"type":"string","description":"Single source path (legacy-compatible)."},"sources":{"type":"array","maxItems":4,"items":{"type":"string"},"description":"Up to four source image paths, in attachment order."},"prompt":{"type":"string","description":"Detailed, literal edit instruction from the user."},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]},"consent_confirmed":{"type":"boolean","description":"Set true only if the user explicitly confirmed that all identifiable people shown in a romantic/intimate scene are adults and consent."}},"required":["prompt","output"]}}},
+    {"type":"function","function":{"name":"image_compose","description":"Create one seamless photorealistic composite from two to four uploaded reference photos. Use every reference in order, preserve each person's recognizable identity and requested clothing/features, and place them in one physically coherent scene rather than a collage. Carefully follow the requested interaction, pose, camera perspective, lighting, scale, shadows, anatomy and contact. Set consent_confirmed=true only when the user explicitly confirms every identifiable person in a romantic/intimate scene is an adult and consents.","parameters":{"type":"object","properties":{"sources":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"string"},"description":"Two to four source photo paths in the order they were uploaded."},"prompt":{"type":"string","description":"The exact scene, subjects, positions, interaction, setting and visual details requested by the customer."},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]},"consent_confirmed":{"type":"boolean","description":"Set true only if the user explicitly confirmed that all identifiable people shown in a romantic/intimate scene are adults and consent."}},"required":["sources","prompt","output"]}}},
     {"type":"function","function":{"name":"image_transform","description":"Apply deterministic basic image operations such as resize, rotate, grayscale, flip or format conversion using Pillow. Use image_edit for semantic AI edits.","parameters":{"type":"object","properties":{"source":{"type":"string"},"output":{"type":"string"},"action":{"type":"string","enum":["resize","rotate","grayscale","flip_horizontal","flip_vertical","convert"]},"width":{"type":"integer"},"height":{"type":"integer"},"angle":{"type":"number"},"format":{"type":"string"}},"required":["source","output","action"]}}},
     {"type":"function","function":{"name":"show_workspace_image","description":"Send an existing real screenshot or image from the HAX workspace to the user. Use for genuine app screenshots or supplied visual assets when explaining an app; never describe a generated mockup as a real screenshot.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}},
     {"type":"function","function":{"name":"replace_document_text","description":"Replace text in DOCX or PPTX document.","parameters":{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"]}}},
@@ -789,7 +791,8 @@ FILE_TOOLS = [
 ]
 
 GROQ_COMPACT_SYSTEM = """أنت HAX AI من صنع Nacer. أجب بلغة المستخدم مباشرة وبأسلوب طبيعي، دون مقدمات أو أسئلة زائدة أو مواعظ. إذا كان الطلب واضحاً نفّذه مباشرة. لا تكشف التفكير الداخلي أو الأسرار.
-- الصور: أنشئ الصورة فعلياً عبر image_generate. عند إرفاق صورة وطلب تغييرها بأي صياغة طبيعية، استخدم image_edit مباشرة. مرّر حتى أربع صور مرجعية عبر sources عند توفرها، واتبع تفاصيل العميل دون إضافات غير مطلوبة، مع الحفاظ على كل ما لم يطلب تغييره. للعمليات الحسابية البسيطة فقط استخدم image_transform. لا تضمن تطابقاً بكسلياً ولا تتجاوز ضوابط المزود أو السلامة.
+- الصور: هذه مهام إنشاء وتحرير صور فقط؛ لا تستبدل طلب الصورة بشرح نصي عندما تكون أداة الصور متاحة. أنشئ الصور الجديدة عبر image_generate. عدّل صورة واحدة عبر image_edit. إذا أرفق المستخدم صورتين أو أكثر وطلب جمع الأشخاص أو وضعهم معاً أو تركيبهم في لقطة واحدة، استخدم image_compose ومرّر جميع الصور بالترتيب، مع تحديد دور كل صورة بوضوح في prompt. أنشئ صورة فوتوغرافية واحدة متماسكة لا كولاج ولا تقسيم شاشة. حافظ على ملامح وهوية كل شخص وملابسه المميزة قدر الإمكان، ووحّد المنظور والإضاءة والظلال ومقياس الأجسام ومواضع الأيدي والتلامس الطبيعي. لا تخترع أشخاصاً أو تغييرات لم يطلبها العميل. لا تضمن واقعية 100% أو تطابقاً بكسلياً.
+- المشاهد الرومانسية/الحميمة التي تتضمن أشخاصاً حقيقيين يمكن التعرف عليهم، مثل التقبيل أو العناق الرومانسي، تتطلب تأكيداً صريحاً من المستخدم أن جميع الأشخاص بالغون وموافقون. لا تضبط consent_confirmed=true دون ذلك التأكيد؛ اطلبه أولاً. لا تنشئ مشاهد رومانسية/جنسية لقاصرين. لا تتجاوز ضوابط المزود أو السلامة.
 - أسئلة البالغين: أجب باحترام. عند طلب منصات إباحية، قدّم مباشرة 3-5 خيارات معروفة للبالغين 18+، واستخدم web_search للتحقق من الروابط الرسمية إذا كانت الأداة متاحة. لا تسأل عن التفضيلات أولاً؛ لا تقدّمها لمن يصرّح أنه قاصر. لا توصي بمحتوى استغلالي أو غير رضائي أو ينتهك الخصوصية.
 - صور التطبيقات: عند شرح تطبيق، أرسل لقطة شاشة/صورة حقيقية من ملفات المشروع إذا توفرت باستخدام show_workspace_image. عند تعديل واجهة أو شاشة، وبعد إنهاء التعديل والاختبار، أنشئ معاينة UI توضيحية عبر image_generate إذا لم تتوفر لقطة تشغيل حقيقية. لا تقدّم mockup مولداً على أنه screenshot حقيقي.
 - البرمجة والملفات: افحص المشروع، استخدم الأدوات المتاحة، نفّذ التعديل والاختبارات، وسلّم الملفات الناتجة فعلياً. لا تدّع نجاحاً لم يحدث. ثبّت الأدوات الصغيرة المسموحة عند الحاجة؛ الأدوات الكبيرة تتطلب موافقة.
@@ -812,6 +815,26 @@ def _last_user_text(messages):
                 if isinstance(part, dict) and part.get("type") == "text"
             )
     return ""
+
+def _image_analysis_only(text):
+    return bool(re.search(
+        r"(حلّل|حلل|اشرح|صف الصورة|ما هذا|ماذا يوجد|ما الموجود|ماذا ترى|ما الذي يظهر|اقرأ النص|استخرج النص|"
+        r"what is in|what's in|describe the image|analy[sz]e the image|identify this|read the text|ocr)",
+        str(text or ""), re.I
+    ))
+
+def _image_composition_requested(text, image_count, analysis_only=False):
+    if analysis_only or int(image_count or 0) < 2:
+        return False
+    return bool(re.search(
+        r"(ادمج|إدمج|امزج|اجمع|جمعهم|اجمعهم|اربط الصورتين|ركّب|ركب|تركيب|"
+        r"ضع.{0,50}مع|حط.{0,50}مع|خلّي.{0,50}مع|خلي.{0,50}مع|"
+        r"اجعل.{0,60}مع|معاً|معا|بجانب|جنباً إلى جنب|جنب الى جنب|في صورة واحدة|لقطة واحدة|مشهد واحد|"
+        r"يتعانق|يتعانقا|يتعانقون|عناق رومانسي|"
+        r"combine|composite|merge|put.{0,40}together|place.{0,40}together|"
+        r"side by side|next to|with each other|hug each other|embrace|kissing|kiss)",
+        str(text or ""), re.I
+    ))
 
 def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, force_web_search=False):
     """Attach only the tool schemas relevant to this request; this saves Groq ITPM."""
@@ -861,6 +884,9 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
                 "install_android_toolchain"
             })
         has_uploaded_image = ("مسار نسخة الصورة داخل مساحة العمل" in text or "مسارات الصور المرفقة داخل مساحة العمل" in text)
+        image_source_count = len(re.findall(r"الصورة\s+\d+\s*:", text))
+        if has_uploaded_image and image_source_count == 0:
+            image_source_count = 1
         image_create_intent = bool(re.search(
             r"(أنشئ|انشئ|إنشاء|انشاء|اصنع|صمّم|صمم|ولّد|ولد|ارسم|ارسملي|صايب|صايبلي|ديرلي|اعمل|اعمللي|generate|create|draw|make|design).{0,70}(صورة|صور|image|picture|illustration|wallpaper|logo|شعار|بوستر|ملصق|رسم|لوحة)|"
             r"(صورة|image|picture|شعار|بوستر|ملصق|لوحة).{0,50}(أنشئ|انشئ|اصنع|صمّم|صمم|ولّد|ولد|ارسم|صايب|ديرلي|اعمل|generate|create|draw)|"
@@ -868,11 +894,8 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
             r"(أريد|اريد|أبغى|ابغى|ارغب في|ديرلي|اعمللي).{0,20}(صورة|شعار|رسم|لوحة))",
             low, re.I
         ))
-        image_analysis_only = bool(re.search(
-            r"(حلّل|حلل|اشرح|صف الصورة|ما هذا|ماذا يوجد|ما الموجود|ماذا ترى|ما الذي يظهر|اقرأ النص|استخرج النص|"
-            r"what is in|what's in|describe the image|analy[sz]e the image|identify this|read the text|ocr)",
-            low, re.I
-        ))
+        image_analysis_only = _image_analysis_only(low)
+        image_compose_intent = _image_composition_requested(text, image_source_count, image_analysis_only)
         image_edit_keywords = bool(re.search(
             r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|خلّي|خلي|خليها|حط|ضع|شيل|امسح|امحي|اكتب|أكتب|ادمج|دمج|ركّب|ركب|لوّن|لون|صبغ|كبّر|كبر|صغّر|صغر|وسع|وسّع|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|خلفية|السماء|اللون|الملابس|الشعر|العين|ابتسامة|حوّلها|ستايل|بطابع|كأنها|"
             r"remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make it|make the|turn it into|put|place|erase|write|insert|combine|merge|blend|recolor|colorize|brighten|darken|sharpen|background|style|anime|cartoon|cinematic|color|colour|clothes|hair)",
@@ -881,9 +904,12 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
         image_edit_intent = has_uploaded_image and (
             image_edit_keywords or (bool(low.strip()) and not image_analysis_only and not image_create_intent)
         )
-        if image_create_intent:
+        if image_compose_intent:
+            selected.add("image_compose")
+            selected.discard("image_generate")
+        elif image_create_intent:
             selected.add("image_generate")
-        if image_edit_intent:
+        elif image_edit_intent:
             selected.add("image_edit")
         if has_uploaded_image and re.search(r"(صورة|صور|image|resize|rotate|grayscale|قص الصورة|حوّل الصورة)", low, re.I):
             selected.update({"image_transform", "request_resource_install"})
@@ -1188,7 +1214,7 @@ def _request_compatible_image(prompt, size, endpoint, source_paths):
         return image_response.content
     raise RuntimeError("لم يُرجع محرك HAX ملف صورة صالحاً.")
 
-def _request_cloudflare_image(prompt, width, height, source_paths):
+def _request_cloudflare_image(prompt, width, height, source_paths, guidance=None):
     """Call Workers AI with one retry for transient rate-limit/server/network failures."""
     if not CF_ACCOUNT_ID or not CF_API_TOKEN:
         raise RuntimeError("Cloudflare Workers AI غير مضبوط.")
@@ -1199,6 +1225,8 @@ def _request_cloudflare_image(prompt, width, height, source_paths):
     ]
     for index, reference in enumerate(source_paths):
         data.append(_cloudflare_image_part(reference, index))
+    if guidance is not None:
+        data.append(("guidance", (None, str(float(guidance)))))
     url = (
         "https://api.cloudflare.com/client/v4/accounts/"
         + CF_ACCOUNT_ID + "/ai/run/" + CF_IMAGE_MODEL
@@ -1238,7 +1266,31 @@ def _request_cloudflare_image(prompt, width, height, source_paths):
             raise RuntimeError("تعذر الاتصال بمحرك Cloudflare للصور: " + str(exc)[:250]) from exc
     raise RuntimeError("تعذر تنفيذ طلب الصورة عبر Cloudflare بعد إعادة المحاولة.")
 
-def _image_api_result(args, endpoint, source=None):
+def _image_scene_needs_consent(prompt):
+    return bool(re.search(
+        r"(kiss|kissing|make\s*out|romantic|intimate|romantic\s+embrace|"
+        r"تقبيل|قبلة|يقبل|تقبّل|رومانسي|رومانسية|حميمي|حميمية|حبيبين|حبيبة|حبيب|عناق رومانسي|يتعانقان بحب)",
+        str(prompt or ""), re.I
+    ))
+
+def _validate_image_scene_consent(args, prompt):
+    if not _image_scene_needs_consent(prompt):
+        return
+    minor_terms = re.search(
+        r"(\bminor\b|\bunderage\b|\bchild\b|\bkid\b|\bteen(?:ager)?\b|"
+        r"طفل|طفلة|قاصر|قاصرون|مراهق|مراهقة|تلميذ|تلميذة)",
+        str(prompt or ""), re.I
+    )
+    if minor_terms:
+        raise ValueError("لا يمكن إنشاء مشهد رومانسي أو حميم يتضمن قاصراً.")
+    if args.get("consent_confirmed") is not True:
+        raise ValueError(
+            "قبل إنشاء هذا المشهد الرومانسي/الحميم لأشخاص حقيقيين يمكن التعرف عليهم، "
+            "اطلب من العميل تأكيداً صريحاً أن جميع الأشخاص بالغون وموافقون. "
+            "بعد التأكيد فقط أعد المحاولة مع consent_confirmed=true."
+        )
+
+def _image_api_result(args, endpoint, source=None, compose=False):
     """Generate/edit with the preferred HAX image engine, then automatically fall back."""
     source_paths = _image_sources(args, source=source)
     is_edit = endpoint.endswith("/edits")
@@ -1247,15 +1299,38 @@ def _image_api_result(args, endpoint, source=None):
     prompt = str(args.get("prompt") or "").strip()
     if not prompt:
         raise ValueError("وصف الصورة فارغ.")
+    if compose and len(source_paths) < 2:
+        raise ValueError("أداة تركيب الصور تحتاج صورتين مرجعيتين على الأقل.")
     if is_edit:
-        prompt = (
-            "Perform the requested image edit as faithfully as the image model permits. "
-            "Treat the user's instructions as the exact edit specification. Make every requested "
-            "change, avoid adding unrequested elements, and preserve all unmentioned subjects, "
-            "identity, composition, text, colors and details as closely as possible. "
-            "Use the reference-image order exactly as supplied. If a requested change is ambiguous, "
-            "choose the least destructive interpretation.\n\nUser instruction:\n" + prompt
-        )
+        _validate_image_scene_consent(args, prompt)
+        if compose:
+            prompt = (
+                "Create ONE seamless, high-quality PHOTOREALISTIC photograph, not a collage, "
+                "not a split screen, not a side-by-side paste-up, and not a poster containing separate photos. "
+                "Use every supplied reference image in its exact order. Image 0 is the first person's reference; "
+                "image 1 is the second person's reference; images 2 and 3, when present, are additional references "
+                "for the corresponding people or scene details explicitly described by the user. "
+                "Preserve each person's own recognizable face, facial geometry, skin tone, hair, age appearance, "
+                "and distinctive identity cues as closely as the model permits. Do not swap identities or blend "
+                "the faces together. Keep clothing and accessories from the relevant reference unless the user "
+                "asks to change them. Place everyone naturally in the same camera frame and environment. "
+                "Respect the requested action and pose. Use anatomically plausible hands, arms, shoulders and "
+                "body contact; natural gaze and expressions; correct relative height and scale; coherent perspective "
+                "and lens distance; consistent light direction, color temperature, shadows, reflections, focus, "
+                "skin texture and depth of field. Ensure believable overlap and occlusion where people touch or stand "
+                "close. Do not add extra people, text, watermarks, logos, props or scene changes unless requested. "
+                "Follow the customer request literally while keeping the image visually coherent.\n\n"
+                "Exact customer scene request:\n" + prompt
+            )
+        else:
+            prompt = (
+                "Perform the requested image edit as faithfully as the image model permits. "
+                "Treat the user's instructions as the exact edit specification. Make every requested "
+                "change, avoid adding unrequested elements, and preserve all unmentioned subjects, "
+                "identity, composition, text, colors and details as closely as possible. "
+                "Use the reference-image order exactly as supplied. If a requested change is ambiguous, "
+                "choose the least destructive interpretation.\n\nUser instruction:\n" + prompt
+            )
     output_arg = str(args.get("output") or "").strip()
     if not output_arg:
         raise ValueError("يجب تحديد مسار حفظ الصورة الناتجة.")
@@ -1302,7 +1377,10 @@ def _image_api_result(args, endpoint, source=None):
             if provider == "local":
                 binary = _request_compatible_image(prompt, size, endpoint, source_paths)
             else:
-                binary = _request_cloudflare_image(prompt, width, height, source_paths)
+                binary = _request_cloudflare_image(
+                    prompt, width, height, source_paths,
+                    guidance=4.0 if compose else None
+                )
             if binary:
                 break
         except Exception as exc:
@@ -1368,6 +1446,12 @@ def _image_generate(args):
 
 def _image_edit(args):
     return _image_api_result(args, "/images/edits", source=args.get("source"))
+
+def _image_compose(args):
+    sources = args.get("sources")
+    if not isinstance(sources, list) or len(sources) < 2:
+        raise ValueError("أرسل صورتين مرجعيتين على الأقل لتركيب الأشخاص في مشهد واحد.")
+    return _image_api_result(args, "/images/edits", compose=True)
 
 
 def _image_transform(args):
@@ -1807,6 +1891,7 @@ def run_file_tool(name, args, chat_id=None, owner_id=None, cancel_event=None):
     if name == "show_workspace_image": return _show_workspace_image(args)
     if name == "image_generate": return _image_generate(args)
     if name == "image_edit": return _image_edit(args)
+    if name == "image_compose": return _image_compose(args)
     if name == "image_transform": return _image_transform(args)
     if name == "replace_document_text":
         fp = workspace_path(args["path"]); old,new = str(args["old_text"]),str(args["new_text"])
@@ -2161,6 +2246,7 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
                 labels = {
                     "image_generate": "إنشاء صورة",
                     "image_edit": "تعديل الصورة بالذكاء الاصطناعي",
+                    "image_compose": "تركيب الأشخاص في صورة واقعية واحدة",
                     "image_transform": "تعديل الصورة",
                     "write_workspace_file": "إنشاء أو تحديث ملف",
                     "replace_in_workspace_file": "تعديل محتوى الملف",
@@ -2178,7 +2264,7 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
                 report("3/4 · " + labels.get(name, "تنفيذ أداة HAX") + "...")
                 args = json.loads(call["function"].get("arguments") or "{}")
                 result = run_file_tool(name, args, chat_id=chat_id, owner_id=owner_id, cancel_event=cancel_event)
-                if output_images is not None and name in ("show_workspace_image", "image_generate", "image_edit", "image_transform"):
+                if output_images is not None and name in ("show_workspace_image", "image_generate", "image_edit", "image_compose", "image_transform"):
                     image_output = args.get("output")
                     if image_output:
                         image_path = workspace_path(image_output)
@@ -3070,17 +3156,20 @@ def _t(m):
             r"(أريد|اريد|أبغى|ابغى|ارغب في|ديرلي|اعمللي).{0,20}(صورة|شعار|رسم|لوحة))",
             m.text, re.I
         ))
-        image_analysis_only_request = bool(re.search(
-            r"(حلّل|حلل|اشرح|صف الصورة|ما هذا|ماذا يوجد|ما الموجود|ماذا ترى|ما الذي يظهر|اقرأ النص|استخرج النص|"
-            r"what is in|what's in|describe the image|analy[sz]e the image|identify this|read the text|ocr)",
-            m.text, re.I
-        ))
+        image_analysis_only_request = _image_analysis_only(m.text)
+        image_compose_request = _image_composition_requested(
+            m.text,
+            len(s.get("image_refs") or ([s.get("file")] if s.get("file") else [])),
+            image_analysis_only_request
+        )
+        if image_compose_request:
+            image_generation_request = False
         image_edit_keywords_request = bool(re.search(
             r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|خلّي|خلي|خليها|حط|ضع|شيل|امسح|امحي|اكتب|أكتب|ادمج|دمج|ركّب|ركب|لوّن|لون|صبغ|كبّر|كبر|صغّر|صغر|وسع|وسّع|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|خلفية|السماء|اللون|الملابس|الشعر|العين|ابتسامة|حوّلها|ستايل|بطابع|كأنها|"
             r"remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make it|make the|turn it into|put|place|erase|write|insert|combine|merge|blend|recolor|colorize|brighten|darken|sharpen|background|style|anime|cartoon|cinematic|color|colour|clothes|hair)",
             m.text, re.I
         ))
-        image_edit_request = bool(s.get("file") and s["file"].get("kind") == "image") and (
+        image_edit_request = bool(s.get("file") and s["file"].get("kind") == "image") and not image_compose_request and (
             image_edit_keywords_request or (
                 bool(m.text.strip()) and not image_analysis_only_request and not image_generation_request
             )
@@ -3093,7 +3182,7 @@ def _t(m):
             r"build|create|develop|implement|code|write|fix|add|remove|update|refactor|test|run|compile|deploy|project|website|web app|android|frontend|backend|api|dashboard|feature|component|page)",
             m.text, re.I
         ))
-        file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool)|بناء.{0,30}مشروع|مشروع.{0,30}(تطبيق|موقع|أداة)|build.{0,30}project|project.{0,30}(app|website))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary") or image_transform_request or image_generation_request or image_edit_request or project_work_request
+        file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool)|بناء.{0,30}مشروع|مشروع.{0,30}(تطبيق|موقع|أداة)|build.{0,30}project|project.{0,30}(app|website))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary") or image_transform_request or image_generation_request or image_edit_request or image_compose_request or project_work_request
         generated_images = []
         progress("1/4 · فهم الطلب وتحديد المطلوب")
         out = llm(
