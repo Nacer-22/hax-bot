@@ -3293,7 +3293,7 @@ def _adult_sites_quick_reply(text):
         low, re.I
     )
     site_request = re.search(
-        r"(موقع|مواقع|منصة|منصات|رابط|روابط|site|website|link|recommend|suggest|list|"
+        r"(موقع|مواقع|منصة|منصات|رابط|روابط|site|website|link|recommend|suggest|list|pornhub|xvideos|xnxx|xhamster|youporn|redtube|"
         r"اقترح|أقترح|اعطني|أعطني|اعطيني|عطني|ابحث|أفضل|افضل|اسماء|أسماء)",
         low, re.I
     )
