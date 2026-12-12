@@ -86,6 +86,13 @@ jobs:
               "HAX_BRAND_HEADER",
               "إجابة صريحة • لا قيود غير ضرورية • إجابة حقيقية",
               "HAX_ENGINE_VERSION",
+              'HAX_ENGINE_VERSION = "3.3"',
+              "GROQ_ITPM_TARGET_TOKENS",
+              "GROQ_COMPACT_SYSTEM",
+              "def hax_tools_for_request(",
+              "def _is_groq_itpm_error(",
+              "def _compact_groq_payload(",
+              "def _itpm_friendly_error(",
               "def _web_search(query, max_results=5):",
               "class _DDGSearchParser(HTMLParser):",
               "def search_keyboard():",
@@ -152,7 +159,7 @@ jobs:
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
-          assert 'HAX_ENGINE_VERSION = "3.2"' in source
+          assert 'HAX_ENGINE_VERSION = "3.3"' in source
           assert "HAX_RESPONSE_NOTICE = (" in source
           assert "def send_answer_with_notice(chat, answer, mid=None):" in source
           assert "send_answer_with_notice(m.chat.id, out, status.message_id)" in source
