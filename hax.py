@@ -825,7 +825,7 @@ def _image_api_result(args, endpoint, source=None):
     size = str(args.get("size") or "1024x1024")
     if size not in ("1024x1024", "1024x1536", "1536x1024"):
         size = "1024x1024"
-    data = {"model": IMAGE_MODEL, "prompt": prompt, "n": "1", "size": size}
+    data = {"model": IMAGE_MODEL, "prompt": prompt, "n": 1, "size": size}
     headers = {"Authorization": "Bearer " + IMAGE_API_KEY}
     url = IMAGE_API_BASE_URL + endpoint
     if source:
@@ -838,7 +838,7 @@ def _image_api_result(args, endpoint, source=None):
         with open(src, "rb") as stream:
             response = requests.post(
                 url, headers=headers, data=data,
-                files={"image": (os.path.basename(src), stream, mime)},
+                files=[("image[]", (os.path.basename(src), stream, mime))],
                 timeout=(20, 300)
             )
     else:
