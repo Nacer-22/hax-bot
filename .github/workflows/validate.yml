@@ -98,6 +98,8 @@ jobs:
               "Cloudflare Workers AI",
               "def _image_generate(",
               "def _image_edit(",
+              'if name == "image_generate": return _image_generate(args)',
+              'if name == "image_edit": return _image_edit(args)',
               "def send_image_answer(",
               "image_generate",
               "image_edit",
