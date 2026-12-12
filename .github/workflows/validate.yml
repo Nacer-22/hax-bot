@@ -30,7 +30,7 @@ jobs:
           required = {
               "list_files", "read_workspace_file", "web_search", "write_workspace_file",
               "replace_in_workspace_file", "zip_list", "zip_extract",
-              "zip_create", "zip_replace_entry", "image_transform",
+              "zip_create", "zip_replace_entry", "image_transform", "image_generate", "image_edit",
               "install_android_toolchain", "run_workspace_tool"
           }
           missing = required - set(names)
@@ -86,7 +86,17 @@ jobs:
               "HAX_BRAND_HEADER",
               "إجابة صريحة • لا قيود غير ضرورية • إجابة حقيقية",
               "HAX_ENGINE_VERSION",
-              'HAX_ENGINE_VERSION = "3.4"',
+              'HAX_ENGINE_VERSION = "3.5"',
+              "IMAGE_API_BASE_URL =",
+              "IMAGE_API_KEY =",
+              "IMAGE_MODEL =",
+              "def _image_api_result(",
+              "def _image_generate(",
+              "def _image_edit(",
+              "def send_image_answer(",
+              "image_generate",
+              "image_edit",
+              "إنشاء الصور وتعديلها:",
               "GROQ_ITPM_TARGET_TOKENS",
               "GROQ_COMPACT_SYSTEM",
               "def hax_tools_for_request(",
@@ -165,7 +175,7 @@ jobs:
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
-          assert 'HAX_ENGINE_VERSION = "3.4"' in source
+          assert 'HAX_ENGINE_VERSION = "3.5"' in source
           assert "HAX_RESPONSE_NOTICE = (" in source
           assert "def send_answer_with_notice(chat, answer, mid=None):" in source
           assert "send_answer_with_notice(m.chat.id, out, status.message_id)" in source
@@ -238,6 +248,12 @@ jobs:
           file_tools = tools([{"role": "user", "content": "عدّل ملف APK"}], require_tool=True)
           file_names = {x["function"]["name"] for x in file_tools}
           assert {"read_workspace_file", "write_workspace_file", "zip_list", "run_workspace_tool"} <= file_names
+          image_create = tools([{"role": "user", "content": "أنشئ صورة تنين أحمر"}], require_tool=True)
+          image_create_names = {x["function"]["name"] for x in image_create}
+          assert "image_generate" in image_create_names, "image creation must attach the generation tool"
+          image_edit = tools([{"role": "user", "content": "عدّل الصورة واجعل الخلفية زرقاء. مسار نسخة الصورة داخل مساحة العمل: uploads/source.jpg"}], require_tool=True)
+          image_edit_names = {x["function"]["name"] for x in image_edit}
+          assert "image_edit" in image_edit_names, "uploaded image edits must attach the semantic edit tool"
           history = []
           for i in range(8):
               history.extend([
