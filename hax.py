@@ -1476,7 +1476,7 @@ def _validate_image_scene_consent(args, prompt):
         str(prompt or ""), re.I
     )
     if minor_terms:
-        raise ValueError(″ يمكن إنشاء مشهد رومانسي أو حميم يتضمن قاصراً؛ يجب أن يكون كل من يظهر فيه للجميع .")
+        raise ValueError("يمكن إنشاء مشهد رومانسي أو حميم يتضمن قاصراً؛ يجب أن يكون كل من يظهر فيه للجميع .")
     if args.get("consent_confirmed") is not True:
         raise ValueError(
             "قبل إنشاء هذا المشهد الجنسي/لفاسق، لا اطلب تأكيداً صريحاً أن جميع الأشخاص "
