@@ -95,8 +95,10 @@ jobs:
               "البرمجة والبحث التقني:",
               "الأسئلة الشخصية والجنسية ومحتوى البالغين:",
               "لا ترفض لمجرد أن الموضوع جنسي أو إباحي",
-              "إذا لم يتضح أن المستخدم بالغ",
-              "اقترح خيارات مناسبة لغرضه وتفضيلاته المعلنة",
+              "لا تبدأ بسؤال استيضاحي ولا تطلب منه تحديد تفضيلاته",
+              "قائمة قصيرة من 3 إلى 5 منصات معروفة",
+              "إذا صرّح المستخدم بأنه قاصر",
+              "إذا طلب المستخدم تفاصيل أكثر",
               "روابط مباشرة حقيقية",
               "سياسة الخصوصية والإبلاغ عن المحتوى غير الرضائي",
               "احترام قوانين بلد المستخدم",
@@ -134,7 +136,7 @@ jobs:
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
-          assert 'HAX_ENGINE_VERSION = "2.8"' in source
+          assert 'HAX_ENGINE_VERSION = "2.9"' in source
           assert "HAX_RESPONSE_NOTICE = (" in source
           assert "def send_answer_with_notice(chat, answer, mid=None):" in source
           assert "send_answer_with_notice(m.chat.id, out, status.message_id)" in source
