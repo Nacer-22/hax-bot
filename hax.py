@@ -352,6 +352,29 @@ def hax_friendly_error(exc):
         return raw
     if _is_groq_itpm_error(exc):
         return _itpm_friendly_error(exc)
+    # Keep image-provider diagnostics separate from Groq text-provider limits.
+    if "cloudflare workers ai" in low:
+        match = re.search(r"HTTP\\s+(\\d{3})", raw, re.IGNORECASE)
+        status = int(match.group(1)) if match else 0
+        detail = raw.split(").", 1)[-1].strip()[:500]
+        print(
+            "[hax] Cloudflare Workers AI image error:"
+            + (f" HTTP {status}" if status else "")
+            + (f" | {detail}" if detail else ""),
+            flush=True
+        )
+        detail_low = detail.lower()
+        if status in (401, 403):
+            return "Cloudflare رفض المصادقة (HTTP " + str(status) + "). تحقق من Account ID وصلاحيات Workers AI Read وWorkers AI Edit للـ API Token."
+        if status == 429 and any(word in detail_low for word in ("quota", "daily", "neurons", "exceeded")):
+            return "يبدو أن حصة Cloudflare Workers AI اليومية أو رصيد الاستخدام قد استُنفد. هذا لا يعني أن Groq وصل إلى الحد. راجع Workers AI Usage في لوحة Cloudflare؛ أُرفقت تفاصيل الخطأ في سجل الاستضافة."
+        if status == 429:
+            return "Cloudflare أعاد HTTP 429 لمحرك الصور (تحديد معدل الطلبات). هذا منفصل عن Groq. انتظر قليلاً ثم أعد المحاولة، وإذا تكرر أرسل سجل الخطأ من FadeHost بعد إخفاء الأسرار."
+        if status == 400:
+            return "Cloudflare رفض صيغة طلب الصورة (HTTP 400). تحقق من تفاصيل الخطأ في سجل FadeHost؛ لم يتم تغيير إعداداتك."
+        if status >= 500:
+            return "خدمة Cloudflare Workers AI تواجه خطأً داخلياً (HTTP " + str(status) + "). أعد المحاولة لاحقاً."
+        return "فشل طلب Cloudflare Workers AI" + (f" (HTTP {status})" if status else "") + ". راجع سجل FadeHost لمعرفة التفاصيل؛ لم يتم تغيير إعداداتك."
     if any(term in low for term in ("401", "invalid api key", "incorrect api key", "unauthorized")):
         return "مفتاح API مرفوض أو غير صحيح. راجع قيمة API_KEY في إعدادات الاستضافة دون إرسالها هنا."
     if any(term in low for term in ("model_not_found", "model does not exist", "404")):
@@ -359,7 +382,7 @@ def hax_friendly_error(exc):
     if any(term in low for term in ("context_length", "maximum context", "too many tokens")):
         return "الطلب أكبر من سعة سياق النموذج. اختصر المرفق أو ابدأ محادثة جديدة ثم أعد المحاولة."
     if "429" in low or "rate limit" in low or "too many requests" in low:
-        return "وصل المزود إلى حد الطلبات المؤقت. انتظر تجدد نافذة الحد ثم أعد المحاولة؛ لم يتم تغيير إعداداتك."
+        return "وصل مزود النص إلى حد الطلبات المؤقت. انتظر تجدد نافذة الحد ثم أعد المحاولة؛ لم يتم تغيير إعداداتك."
     if any(term in low for term in ("timed out", "timeout")):
         return "استغرق رد المزود وقتاً أطول من المسموح. أعد المحاولة أو استخدم مستوى استدلال أقل."
     if any(term in low for term in ("connection", "network", "dns")):
