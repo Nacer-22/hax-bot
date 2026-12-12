@@ -652,11 +652,19 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
             r"(أريد|اريد|أبغى|ابغى|ارغب في|ديرلي|اعمللي).{0,20}(صورة|شعار|رسم|لوحة))",
             low, re.I
         ))
-        image_edit_intent = has_uploaded_image and bool(re.search(
-            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|خلّي|خلي|خليها|حط|ضع|شيل|امسح|امحي|اكتب|أكتب|ادمج|دمج|ركّب|ركب|لوّن|لون|صبغ|كبّر|كبر|صغّر|صغر|وسع|وسّع|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|خلفية|السماء|اللون|الملابس|الشعر|العين|ابتسامة|حوّلها|خلّيها كأنها|"
-            r"remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make it|make the|turn it into|put|place|erase|write|insert|combine|merge|blend|recolor|colorize|brighten|darken|sharpen|background|style|color|colour|clothes|hair)",
+        image_analysis_only = bool(re.search(
+            r"(حلّل|حلل|اشرح|صف الصورة|ما هذا|ماذا يوجد|ما الموجود|ماذا ترى|ما الذي يظهر|اقرأ النص|استخرج النص|"
+            r"what is in|what's in|describe the image|analy[sz]e the image|identify this|read the text|ocr)",
             low, re.I
         ))
+        image_edit_keywords = bool(re.search(
+            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|خلّي|خلي|خليها|حط|ضع|شيل|امسح|امحي|اكتب|أكتب|ادمج|دمج|ركّب|ركب|لوّن|لون|صبغ|كبّر|كبر|صغّر|صغر|وسع|وسّع|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|خلفية|السماء|اللون|الملابس|الشعر|العين|ابتسامة|حوّلها|ستايل|بطابع|كأنها|"
+            r"remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make it|make the|turn it into|put|place|erase|write|insert|combine|merge|blend|recolor|colorize|brighten|darken|sharpen|background|style|anime|cartoon|cinematic|color|colour|clothes|hair)",
+            low, re.I
+        ))
+        image_edit_intent = has_uploaded_image and (
+            image_edit_keywords or (bool(low.strip()) and not image_analysis_only and not image_create_intent)
+        )
         if image_create_intent:
             selected.add("image_generate")
         if image_edit_intent:
@@ -2559,11 +2567,21 @@ def _t(m):
             r"(أريد|اريد|أبغى|ابغى|ارغب في|ديرلي|اعمللي).{0,20}(صورة|شعار|رسم|لوحة))",
             m.text, re.I
         ))
-        image_edit_request = bool(s.get("file") and s["file"].get("kind") == "image" and re.search(
-            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|خلّي|خلي|خليها|حط|ضع|شيل|امسح|امحي|اكتب|أكتب|ادمج|دمج|ركّب|ركب|لوّن|لون|صبغ|كبّر|كبر|صغّر|صغر|وسع|وسّع|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|خلفية|السماء|اللون|الملابس|الشعر|العين|ابتسامة|حوّلها|"
-            r"remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make it|make the|turn it into|put|place|erase|write|insert|combine|merge|blend|recolor|colorize|brighten|darken|sharpen|background|style|color|colour|clothes|hair)",
+        image_analysis_only_request = bool(re.search(
+            r"(حلّل|حلل|اشرح|صف الصورة|ما هذا|ماذا يوجد|ما الموجود|ماذا ترى|ما الذي يظهر|اقرأ النص|استخرج النص|"
+            r"what is in|what's in|describe the image|analy[sz]e the image|identify this|read the text|ocr)",
             m.text, re.I
         ))
+        image_edit_keywords_request = bool(re.search(
+            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|خلّي|خلي|خليها|حط|ضع|شيل|امسح|امحي|اكتب|أكتب|ادمج|دمج|ركّب|ركب|لوّن|لون|صبغ|كبّر|كبر|صغّر|صغر|وسع|وسّع|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|خلفية|السماء|اللون|الملابس|الشعر|العين|ابتسامة|حوّلها|ستايل|بطابع|كأنها|"
+            r"remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make it|make the|turn it into|put|place|erase|write|insert|combine|merge|blend|recolor|colorize|brighten|darken|sharpen|background|style|anime|cartoon|cinematic|color|colour|clothes|hair)",
+            m.text, re.I
+        ))
+        image_edit_request = bool(s.get("file") and s["file"].get("kind") == "image") and (
+            image_edit_keywords_request or (
+                bool(m.text.strip()) and not image_analysis_only_request and not image_generation_request
+            )
+        )
         if image_transform_request and not HAX_VISION_MODEL and not (PROVIDER == "groq" and HAX_MODEL == "qwen/qwen3.8-27b") and isinstance(msgs[-1]["content"], list):
             msgs[-1]["content"] = msgs[-1]["content"][0]["text"]
         file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary") or image_transform_request or image_generation_request or image_edit_request
