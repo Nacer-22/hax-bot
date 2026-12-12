@@ -910,15 +910,42 @@ def _image_api_result(args, endpoint, source=None):
     prompt = str(args.get("prompt") or "").strip()
     if not prompt:
         raise ValueError("وصف الصورة فارغ.")
+    if endpoint.endswith("/edits"):
+        prompt = (
+            "Edit the supplied reference image or images according to the user's instruction below. "
+            "Apply each requested change as closely as possible. Preserve all unmentioned subjects, "
+            "identity, composition, text, colors and details; do not add unrelated changes. "
+            "Use reference-image order exactly as supplied.\n\nUser instruction:\n" + prompt
+        )
     output_arg = str(args.get("output") or "").strip()
     if not output_arg:
         raise ValueError("يجب تحديد مسار حفظ الصورة الناتجة.")
     if not os.path.splitext(output_arg)[1]:
         output_arg += ".png"
-    size = str(args.get("size") or "1024x1024")
-    if size not in ("1024x1024", "1024x1536", "1536x1024"):
-        size = "1024x1024"
-    width, height = (int(x) for x in size.split("x"))
+    requested_size = str(args.get("size") or "").strip()
+    if requested_size in ("1024x1024", "1024x1536", "1536x1024"):
+        size = requested_size
+        width, height = (int(x) for x in size.split("x"))
+    elif source_paths and endpoint.endswith("/edits"):
+        # Match the base image orientation/aspect ratio by default instead of forcing a square.
+        try:
+            from PIL import Image, ImageOps
+            with Image.open(workspace_path(source_paths[0])) as reference:
+                reference = ImageOps.exif_transpose(reference)
+                base_width, base_height = reference.size
+            ratio = base_width / max(1, base_height)
+            long_side = 1536
+            if ratio >= 1:
+                width = long_side
+                height = max(256, min(1920, int(round(long_side / ratio))))
+            else:
+                height = long_side
+                width = max(256, min(1920, int(round(long_side * ratio))))
+            size = f"{width}x{height}"
+        except Exception:
+            width, height, size = 1024, 1024, "1024x1024"
+    else:
+        width, height, size = 1024, 1024, "1024x1024"
     binary = None
 
     if CF_ACCOUNT_ID and CF_API_TOKEN:
