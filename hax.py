@@ -1347,7 +1347,10 @@ def _image_api_result(args, endpoint, source=None, compose=False):
             "Create a convincing real-world photograph, not CGI or illustration. "
             "Use physically plausible lighting and shadows, natural skin texture and fine detail, "
             "realistic lens perspective, believable depth of field, accurate anatomy and natural colors. "
-            "Avoid waxy skin, artificial facial smoothing, distorted hands, duplicated features and synthetic-looking details. "
+            "Keep the main subject sharply focused with crisp, well-resolved details and clean edges. "
+            "Avoid unintended blur, haze, fog, pixelation, mosaic artifacts, compression noise, blocked details, "
+            "waxy skin, artificial facial smoothing, distorted hands, duplicated features and synthetic-looking details. "
+            "Use background bokeh only when explicitly requested; do not soften or blur the main subject. "
             "Preserve the user's requested visual style and scene.\n\nUser request:\n" + prompt
         )
     if is_edit:
@@ -1358,8 +1361,11 @@ def _image_api_result(args, endpoint, source=None, compose=False):
                 "split screen, side-by-side paste-up, or poster containing separate photos. "
                 "Render natural skin pores and fine texture, realistic hair strands and fabric, true-to-life "
                 "colors, physically consistent light and shadows, subtle photographic depth of field, and "
-                "believable lens perspective. Avoid waxy skin, over-smoothing, artificial facial features, "
-                "distorted anatomy, malformed hands, duplicated limbs, and synthetic artifacts. "
+                "believable lens perspective. Keep all requested visible subjects in crisp, clear focus with sharp facial "
+                "features, natural skin texture and well-defined details. Avoid unintended blur, haze, fog, "
+                "pixelation, mosaic artifacts, compression noise, blocked details, waxy skin, over-smoothing, "
+                "artificial facial features, distorted anatomy, malformed hands, duplicated limbs, and synthetic artifacts. "
+                "Use background bokeh only when requested; never blur the main subjects. "
                 "Use every supplied reference image in its exact order. Image 0 is the first person's reference; "
                 "image 1 is the second person's reference; images 2 and 3, when present, are additional references "
                 "for the corresponding people or scene details explicitly described by the user. "
@@ -1381,6 +1387,9 @@ def _image_api_result(args, endpoint, source=None, compose=False):
                 "Treat the user's instructions as the exact edit specification. Make every requested "
                 "change, avoid adding unrequested elements, and preserve all unmentioned subjects, "
                 "identity, composition, text, colors and details as closely as possible. "
+                "Keep requested visible non-explicit content crisp and clearly focused; do not add unintended "
+                "blur, haze, fog, pixelation, mosaic artifacts or compression noise. Do not blur the main subject "
+                "unless the user explicitly requests a blur or shallow-focus effect. "
                 "Use the reference-image order exactly as supplied. If a requested change is ambiguous, "
                 "choose the least destructive interpretation.\n\nUser instruction:\n" + prompt
             )
