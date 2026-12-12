@@ -328,6 +328,9 @@ jobs:
           project_build = tools([{"role": "user", "content": "ابن موقع متكامل"}], require_tool=True)
           project_build_names = {x["function"]["name"] for x in project_build}
           assert {"run_workspace_tool", "system_tool_status", "request_resource_install", "install_python_package"} <= project_build_names, "project builds must receive build and dependency tools"
+          project_feature = tools([{"role": "user", "content": "أضف صفحة تواصل جديدة"}], require_tool=True)
+          project_feature_names = {x["function"]["name"] for x in project_feature}
+          assert {"write_workspace_file", "run_workspace_tool"} <= project_feature_names, "project feature follow-ups must be executed with project tools"
           image_create = tools([{"role": "user", "content": "أنشئ صورة تنين أحمر"}], require_tool=True)
           image_create_names = {x["function"]["name"] for x in image_create}
           assert "image_generate" in image_create_names, "image creation must attach the generation tool"
