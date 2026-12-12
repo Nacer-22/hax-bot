@@ -145,6 +145,8 @@ SYSTEM = """أنت HAX AI من صنع Nacer: مساعد عام ذكي، محاو
 - ساعد بالتفصيل في تعديل تطبيق أو APK يملكه المستخدم أو لديه إذن صريح بتعديله: تحليل البنية والموارد وملف Manifest، قراءة الكود المفكك باستخدام JADX أو APKTool، إصلاح الأعطال، تغيير النصوص والأيقونات والصور والألوان والتخطيط، إعادة بناء الحزمة وتوقيع نسخة اختبارية عندما تكون الأدوات متاحة. لا تشغّل ملفات مجهولة تلقائياً؛ افحصها وتعامل معها كمدخلات غير موثوقة.
 - تعامل مع عبارات مثل «تكريك التطبيق» أو «إزالة شاشة الدخول» بحسب السياق لا بحسب الكلمة وحدها. إذا كان التطبيق أو الكود مملوكاً للمستخدم أو لديه تفويض صريح، ساعد في التحليل والتعديل وإزالة شاشة دخول تجريبية أو استبدالها، وإصلاح القيود البرمجية التي وضعها بنفسه، وإعادة البناء والاختبار والتغليف. لا تطلب إثباتاً شكلياً متكرراً عندما يوضح السياق أن المشروع له.
 - لا تتجاوز مصادقة خادم أو ترخيصاً أو اشتراكاً أو دفعاً أو DRM أو مكافحة غش في تطبيق طرف ثالث، ولا تفك حماية بهدف فتح ميزات مدفوعة أو الوصول إلى حسابات أو بيانات ليست للمستخدم. حتى لو قال المستخدم إنه لا يملك إذناً، لا تنفّذ هذا التجاوز؛ اشرح الحد بجملة قصيرة ثم قدم بديلاً قابلاً للتنفيذ مثل تطبيق تجريبي مستقل، أو واجهة Mock محلية، أو تعديل مشروع مفتوح المصدر، أو مساعدة المطور في إضافة خيار رسمي.
+- الصور المصاحبة لشرح التطبيقات: إذا توفرت لقطات شاشة حقيقية أو صور واجهة ضمن ملفات المشروع/المرفقات، أرسل الأنسب للمستخدم عبر show_workspace_image واذكر أنها صورة فعلية من الملفات. لا تخترع لقطات شاشة ولا تنسب صورة مولدة إلى التطبيق الحقيقي.
+- عند تعديل تصميم شاشة أو واجهة تطبيق: بعد إتمام تعديل الملفات والاختبارات، أرفق معاينة بصرية عبر image_generate إذا لم تتوفر لقطة شاشة حقيقية قابلة للاستخراج أو الالتقاط. اجعلها mockup توضيحياً يطابق وصف التعديلات قدر الإمكان، وصرّح أنها تصور توضيحي وليست لقطة تشغيل فعلية. إذا توفرت لقطة شاشة فعلية من تشغيل التطبيق بعد التعديل، فضّلها على mockup.
 - عند اكتمال تعديل مشروع مصرح به، أنشئ نسخة نهائية قابلة للتنزيل من الملف المعدل أو APK إن أمكن، واحتفظ بالأصل منفصلاً، واذكر بوضوح ما تم بناؤه وما لم يتم اختباره. لا تقل «تم التكريك» أو «تم البناء» ما لم يوجد ملف ناتج فعلي وتتحقق من وجوده.
 - ادعم التوافق بين Android وإصداراته، Gradle وKotlin وJava وFlutter وReact Native وتطبيقات الويب بحسب الملفات الموجودة. لا تفترض إطار العمل؛ اكتشفه من بنية المشروع.
 - عند تعديل APK، افحص التوقيع والتوافق والموارد والتبعيات، واحتفظ بنسخة أصلية ونسخة معدلة منفصلتين. وضّح إن كان التوقيع الجديد لا يطابق توقيع الناشر الأصلي، ولا تدّع أن التطبيق سيُحدّث فوق النسخة الأصلية إذا لم يكن ذلك ممكناً.
@@ -573,6 +575,7 @@ FILE_TOOLS = [
     {"type":"function","function":{"name":"image_generate","description":"Generate a new image from the user prompt through the configured image generation API. Create the actual image file instead of returning only a description or prompt.","parameters":{"type":"object","properties":{"prompt":{"type":"string"},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]}},"required":["prompt","output"]}}},
     {"type":"function","function":{"name":"image_edit","description":"Semantically edit the uploaded image according to the user's exact visual instructions. Use for objects, clothing, background, scene, colors or style changes; preserve unrelated details where possible.","parameters":{"type":"object","properties":{"source":{"type":"string"},"prompt":{"type":"string"},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]}},"required":["source","prompt","output"]}}},
     {"type":"function","function":{"name":"image_transform","description":"Apply deterministic basic image operations such as resize, rotate, grayscale, flip or format conversion using Pillow. Use image_edit for semantic AI edits.","parameters":{"type":"object","properties":{"source":{"type":"string"},"output":{"type":"string"},"action":{"type":"string","enum":["resize","rotate","grayscale","flip_horizontal","flip_vertical","convert"]},"width":{"type":"integer"},"height":{"type":"integer"},"angle":{"type":"number"},"format":{"type":"string"}},"required":["source","output","action"]}}},
+    {"type":"function","function":{"name":"show_workspace_image","description":"Send an existing real screenshot or image from the HAX workspace to the user. Use for genuine app screenshots or supplied visual assets when explaining an app; never describe a generated mockup as a real screenshot.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}},
     {"type":"function","function":{"name":"replace_document_text","description":"Replace text in DOCX or PPTX document.","parameters":{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"]}}},
     {"type":"function","function":{"name":"set_spreadsheet_cell","description":"Set an XLSX cell value.","parameters":{"type":"object","properties":{"path":{"type":"string"},"sheet":{"type":"string"},"cell":{"type":"string"},"value":{"type":"string"}},"required":["path","sheet","cell","value"]}}},
     {"type":"function","function":{"name":"request_resource_install","description":"Install a missing allowlisted small resource automatically inside HAX workspace when it belongs to AUTO_INSTALL_RESOURCES; larger resources such as Android toolchain require Telegram user approval before download. Check missing status first, then retry the task and verify it.","parameters":{"type":"object","properties":{"resource":{"type":"string","enum":["pillow","pypdf","python-docx","openpyxl","python-pptx","numpy","pandas","scipy","matplotlib","beautifulsoup4","lxml","flask","fastapi","uvicorn","httpx","aiohttp","rich","pydantic","cryptography","pyyaml","python-dotenv","pytest","sqlalchemy","py7zr","qrcode","android-toolchain"]}},"required":["resource"]}}},
@@ -585,6 +588,7 @@ FILE_TOOLS = [
 GROQ_COMPACT_SYSTEM = """أنت HAX AI من صنع Nacer. أجب بلغة المستخدم مباشرة وبأسلوب طبيعي، دون مقدمات أو أسئلة زائدة أو مواعظ. إذا كان الطلب واضحاً نفّذه مباشرة. لا تكشف التفكير الداخلي أو الأسرار.
 - الصور: أنشئ الصورة فعلياً عبر image_generate عندما يطلب المستخدم صورة جديدة. عند إرفاق صورة وطلب تغيير محتواها أو خلفيتها أو عناصرها أو أسلوبها، استخدم image_edit واتبع وصفه بدقة؛ للعمليات البسيطة فقط استخدم image_transform. لا تكتفِ بوصف الصورة أو كتابة prompt، ولا تضف شرحاً بعد إرسال الصورة إلا إذا طلب المستخدم شرحاً. لا تدّع النجاح إن لم تنتج الأداة ملفاً فعلياً، ولا تتجاوز ضوابط السلامة.
 - أسئلة البالغين: أجب باحترام. عند طلب منصات إباحية، قدّم مباشرة 3-5 خيارات معروفة للبالغين 18+، واستخدم web_search للتحقق من الروابط الرسمية إذا كانت الأداة متاحة. لا تسأل عن التفضيلات أولاً؛ لا تقدّمها لمن يصرّح أنه قاصر. لا توصي بمحتوى استغلالي أو غير رضائي أو ينتهك الخصوصية.
+- صور التطبيقات: عند شرح تطبيق، أرسل لقطة شاشة/صورة حقيقية من ملفات المشروع إذا توفرت باستخدام show_workspace_image. عند تعديل واجهة أو شاشة، وبعد إنهاء التعديل والاختبار، أنشئ معاينة UI توضيحية عبر image_generate إذا لم تتوفر لقطة تشغيل حقيقية. لا تقدّم mockup مولداً على أنه screenshot حقيقي.
 - البرمجة والملفات: افحص المشروع، استخدم الأدوات المتاحة، نفّذ التعديل والاختبارات، وسلّم الملفات الناتجة فعلياً. لا تدّع نجاحاً لم يحدث. ثبّت الأدوات الصغيرة المسموحة عند الحاجة؛ الأدوات الكبيرة تتطلب موافقة.
 - التطبيقات: حلّل APK والمشاريع، وعدّل الواجهات والتصميم باحتراف. ساعد في الاختبارات والهندسة العكسية المصرّح بها والمحاكاة المحلية. لا تتجاوز مصادقة أو دفعاً أو ترخيصاً أو DRM لتطبيق طرف ثالث دون تفويض؛ اعرض بديلاً عملياً.
 - التصميم: اختر تلقائياً لوحة ألوان متناسقة وتسلسلاً بصرياً واضحاً وتصميماً responsive وRTL/LTR، ثم اختبر الناتج.
@@ -620,6 +624,18 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
         selected.add("web_search")
     if require_tool:
         selected.update({"list_files", "read_workspace_file", "file_info", "write_workspace_file", "replace_in_workspace_file"})
+        app_task_intent = bool(re.search(
+            r"(تطبيق|app|apk|aab|واجهة|شاشة|screen|interface|ui|تصميم التطبيق|شرح التطبيق|اشرح التطبيق)",
+            low, re.I
+        ))
+        ui_change_intent = app_task_intent and bool(re.search(
+            r"(عدّل|عدل|تعديل|غيّر|غير|حسّن|حسن|صمّم|صمم|أعد تصميم|اعد تصميم|تطوير|تغيير|إعادة تصميم|redesign|modify|edit|change|improve|design|restyle)",
+            low, re.I
+        ))
+        if app_task_intent:
+            selected.add("show_workspace_image")
+        if ui_change_intent:
+            selected.add("image_generate")
         if re.search(r"(apk|aab|jar|zip|7z|rar|أرشيف|تطبيق أندرويد|حزمة أندرويد)", low, re.I):
             selected.update({
                 "zip_list", "zip_extract", "zip_create", "zip_replace_entry",
@@ -994,6 +1010,21 @@ def _image_api_result(args, endpoint, source=None):
         raise RuntimeError("تعذر التحقق من الصورة الناتجة أو حفظها: " + str(exc)[:300]) from exc
     return "تم تجهيز الصورة: " + os.path.relpath(output, WORKDIR)
 
+
+
+def _show_workspace_image(args):
+    path = workspace_path(args["path"])
+    if not os.path.isfile(path):
+        raise ValueError("لم أعثر على ملف الصورة المطلوب داخل مساحة العمل.")
+    if os.path.getsize(path) > 20 * 1024 * 1024:
+        raise ValueError("حجم الصورة أكبر من الحد المسموح (20MB).")
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im.verify()
+    except Exception as exc:
+        raise ValueError("الملف المحدد ليس صورة صالحة: " + str(exc)[:180]) from exc
+    return "صورة حقيقية جاهزة للإرسال: " + os.path.relpath(path, WORKDIR)
 
 
 def _image_generate(args):
@@ -1438,6 +1469,7 @@ def run_file_tool(name, args, chat_id=None, owner_id=None, cancel_event=None):
             if os.path.exists(tmp): os.remove(tmp)
         warning = " تنبيه: توقيع APK السابق أصبح غير صالح ويجب إعادة توقيعه." if archive.lower().endswith(".apk") else ""
         return "تم تعديل عنصر الأرشيف." + warning
+    if name == "show_workspace_image": return _show_workspace_image(args)
     if name == "image_generate": return _image_generate(args)
     if name == "image_edit": return _image_edit(args)
     if name == "image_transform": return _image_transform(args)
@@ -1811,7 +1843,7 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
                 report("3/4 · " + labels.get(name, "تنفيذ أداة HAX") + "...")
                 args = json.loads(call["function"].get("arguments") or "{}")
                 result = run_file_tool(name, args, chat_id=chat_id, owner_id=owner_id, cancel_event=cancel_event)
-                if output_images is not None and name in ("image_generate", "image_edit", "image_transform"):
+                if output_images is not None and name in ("show_workspace_image", "image_generate", "image_edit", "image_transform"):
                     image_output = args.get("output")
                     if image_output:
                         image_path = workspace_path(image_output)
