@@ -308,8 +308,8 @@ jobs:
           exec(compile(ast.Module(body=[source_normalizer], type_ignores=[]), "hax-image-source-tests", "exec"), source_ns)
           assert source_ns["_image_sources"]({"sources":["a.png","b.webp"]}) == ["a.png","b.webp"]
           assert source_ns["_image_sources"]({"sources":["a.png","a.png"]}) == ["a.png"]
-          assert source_ns["_image_sources"]({"source":"a.png"}) == ["a.png"]
-          assert source_ns["_image_sources"]({"source":"a.png","sources":["b.webp"]}) == ["a.png","b.webp"]
+          assert source_ns["_image_sources"]({}, source="a.png") == ["a.png"]
+          assert source_ns["_image_sources"]({"sources":["b.webp"]}, source="a.png") == ["a.png","b.webp"]
           try:
               source_ns["_image_sources"]({"sources":["1.png","2.png","3.png","4.png","5.png"]})
               raise AssertionError("more than four image references must be rejected")
