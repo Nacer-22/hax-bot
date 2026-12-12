@@ -33,7 +33,7 @@ jobs:
           required = {
               "list_files", "read_workspace_file", "web_search", "write_workspace_file",
               "replace_in_workspace_file", "zip_list", "zip_extract",
-              "zip_create", "zip_replace_entry", "image_transform", "image_generate", "image_edit",
+              "zip_create", "zip_replace_entry", "image_transform", "image_generate", "image_edit", "image_compose",
               "install_android_toolchain", "run_workspace_tool"
           }
           missing = required - set(names)
@@ -110,6 +110,13 @@ jobs:
               "long_side = 1536",
               "def _image_generate(",
               "def _image_edit(",
+              "def _image_compose(",
+              "def _image_analysis_only(text):",
+              "def _image_composition_requested(text, image_count, analysis_only=False):",
+              "def _image_scene_needs_consent(prompt):",
+              "def _validate_image_scene_consent(args, prompt):",
+              "Create ONE seamless, high-quality PHOTOREALISTIC photograph",
+              "guidance=4.0 if compose else None",
               "\"show_workspace_image\"",
               "def _show_workspace_image(args):",
               "if name == \"show_workspace_image\": return _show_workspace_image(args)",
@@ -118,12 +125,15 @@ jobs:
               "لا تقدّم mockup مولداً على أنه screenshot حقيقي.",
               'if name == "image_generate": return _image_generate(args)',
               'if name == "image_edit": return _image_edit(args)',
+              'if name == "image_compose": return _image_compose(args)',
               "def send_image_answer(",
               "image_generate",
               "image_edit",
+              "image_compose",
               "إنشاء الصور وتعديلها:",
               "GROQ_ITPM_TARGET_TOKENS",
               "GROQ_COMPACT_SYSTEM",
+              "أداة image_compose",
               "def hax_tools_for_request(",
               "force_web_search",
               "def _is_groq_itpm_error(",
@@ -269,7 +279,9 @@ jobs:
           source = pathlib.Path("hax.py").read_text(encoding="utf-8")
           tree = ast.parse(source)
           wanted_functions = {
-              "_last_user_text", "hax_tools_for_request", "_is_groq_itpm_error",
+              "_last_user_text", "hax_tools_for_request", "_image_analysis_only",
+              "_image_composition_requested", "_image_scene_needs_consent",
+              "_validate_image_scene_consent", "_is_groq_itpm_error",
               "_clip_context_text", "_compact_groq_payload", "_itpm_friendly_error",
               "hax_friendly_error", "_conversation_seed", "_active_conversation",
               "_bind_conversation", "st", "_new_conversation_id", "ensure_chat_idle",
@@ -331,6 +343,30 @@ jobs:
           project_feature = tools([{"role": "user", "content": "أضف صفحة تواصل جديدة"}], require_tool=True)
           project_feature_names = {x["function"]["name"] for x in project_feature}
           assert {"write_workspace_file", "run_workspace_tool"} <= project_feature_names, "project feature follow-ups must be executed with project tools"
+          two_photo_compose = tools([{"role": "user", "content": "ضع الرجل من الصورة الأولى مع المرأة من الصورة الثانية في لقطة واحدة واقعية. مسارات الصور المرفقة داخل مساحة العمل بالترتيب: الصورة 0: uploads/man.jpg | الصورة 1: uploads/woman.jpg"}], require_tool=True)
+          compose_names = {x["function"]["name"] for x in two_photo_compose}
+          assert "image_compose" in compose_names, "two-photo scene requests must use the dedicated composition tool"
+          assert "image_edit" not in compose_names and "image_generate" not in compose_names, "composition must not route to generic edit/generation"
+          compose_analysis = tools([{"role": "user", "content": "ما الذي يظهر في هاتين الصورتين؟ مسارات الصور المرفقة داخل مساحة العمل بالترتيب: الصورة 0: uploads/man.jpg | الصورة 1: uploads/woman.jpg"}], require_tool=True)
+          compose_analysis_names = {x["function"]["name"] for x in compose_analysis}
+          assert "image_compose" not in compose_analysis_names, "image analysis must not invoke composition"
+          compose_schema = next(x["function"] for x in values["FILE_TOOLS"] if x["function"]["name"] == "image_compose")
+          assert compose_schema["parameters"]["properties"]["sources"]["minItems"] == 2
+          assert compose_schema["parameters"]["properties"]["sources"]["maxItems"] == 4
+          assert {"sources", "prompt", "output"} <= set(compose_schema["parameters"]["required"])
+          romantic_prompt = "اجعلهما يتبادلان قبلة رومانسية"
+          assert namespace["_image_scene_needs_consent"](romantic_prompt), "romantic kissing needs explicit adult consent"
+          try:
+              namespace["_validate_image_scene_consent"]({"consent_confirmed": False}, romantic_prompt)
+              raise AssertionError("romantic image composition without consent must be stopped")
+          except ValueError as exc:
+              assert "تأكيداً صريحاً" in str(exc)
+          namespace["_validate_image_scene_consent"]({"consent_confirmed": True}, romantic_prompt)
+          try:
+              namespace["_validate_image_scene_consent"]({"consent_confirmed": True}, "اجعل طفلاً يقبل امرأة")
+              raise AssertionError("intimate scenes involving minors must be blocked")
+          except ValueError as exc:
+              assert "قاصراً" in str(exc)
           image_create = tools([{"role": "user", "content": "أنشئ صورة تنين أحمر"}], require_tool=True)
           image_create_names = {x["function"]["name"] for x in image_create}
           assert "image_generate" in image_create_names, "image creation must attach the generation tool"
@@ -359,6 +395,7 @@ jobs:
           ui_names = {x["function"]["name"] for x in ui_redesign}
           assert {"show_workspace_image", "image_generate"} <= ui_names, "UI changes should support real screenshots and generated visual previews"
           assert "image_edit" in image_edit_names, "uploaded image edits must attach the semantic edit tool"
+          assert "image_compose" in compose_names, "multi-image composites must be available in HAX"
           source_normalizer = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_image_sources")
           source_ns = {"ValueError": ValueError}
           exec(compile(ast.Module(body=[source_normalizer], type_ignores=[]), "hax-image-source-tests", "exec"), source_ns)
