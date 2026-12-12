@@ -820,6 +820,8 @@ def _image_api_result(args, endpoint, source=None):
     output_arg = str(args.get("output") or "").strip()
     if not output_arg:
         raise ValueError("يجب تحديد مسار حفظ الصورة الناتجة.")
+    if not os.path.splitext(output_arg)[1]:
+        output_arg += ".png"
     size = str(args.get("size") or "1024x1024")
     if size not in ("1024x1024", "1024x1536", "1536x1024"):
         size = "1024x1024"
