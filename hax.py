@@ -354,7 +354,7 @@ def hax_friendly_error(exc):
         return _itpm_friendly_error(exc)
     # Keep image-provider diagnostics separate from Groq text-provider limits.
     if "cloudflare workers ai" in low:
-        match = re.search(r"HTTP\\s+(\\d{3})", raw, re.IGNORECASE)
+        match = re.search(r"HTTP\s+(\d{3})", raw, re.IGNORECASE)
         status = int(match.group(1)) if match else 0
         detail = raw.split(").", 1)[-1].strip()[:500]
         print(
