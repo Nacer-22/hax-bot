@@ -451,7 +451,7 @@ def api(path, payload=None, method="POST"):
 
     last_error = None
     for attempt in range(3):
-                        try:
+        try:
             # تقليل السياق لتجنب حد الرموز المجاني
             if payload and "messages" in payload and len(payload["messages"]) > 6:
                 payload["messages"] = [payload["messages"][0]] + payload["messages"][-5:]
@@ -477,7 +477,7 @@ def api(path, payload=None, method="POST"):
                         keep_tools.append(tool)
                     elif name in ("image_generate", "image_edit") and needs_image:
                         keep_tools.append(tool)
-                
+
                 payload["tools"] = keep_tools
 
             response = requests.request(
