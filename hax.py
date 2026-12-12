@@ -3509,6 +3509,97 @@ def _background_tool_install():
             print("[tools] Bootstrap error:", str(exc)[:2000], flush=True)
 
 threading.Thread(target=_background_tool_install, name="hax-tool-installer", daemon=True).start()
+# ==========================================
+# NSFW FLUX 2 PRO ENGINE
+# ==========================================
+import replicate
+import os
 
+class FluxNSFWEngine:
+    def __init__(self):
+        self.api_token = os.getenv("REPLICATE_API_TOKEN")
+        if not self.api_token:
+            raise ValueError("Missing REPLICATE_API_TOKEN in environment variables.")
+        replicate.api_token = self.api_token
+        self.model = "black-forest-labs/flux-2-pro" 
+
+    def generate(self, prompt_text):
+        try:
+            nsfw_prompt = f"masterpiece, best quality, photorealistic, raw photo, nsfw, explicit nudity, {prompt_text}"
+            output = replicate.run(
+                self.model,
+                input={
+                    "prompt": nsfw_prompt,
+                    "width": 768,
+                    "height": 1024,
+                    "num_outputs": 1,
+                    "guidance_scale": 3.5,
+                    "safety_tolerance": 2,
+                    "output_format": "png",
+                    "seed": -1
+                }
+            )
+            if isinstance(output, list) and len(output) > 0:
+                return {"status": "success", "url": output[0]}
+            elif isinstance(output, str):
+                return {"status": "success", "url": output}
+            else:
+                return {"status": "error", "message": "Invalid output format from API"}
+        except Exception as e:
+            return {"status": "error", "message": str(e)}
+
+FLUX_NSFW_ENGINE = None
+
+def get_flux_engine():
+    global FLUX_NSFW_ENGINE
+    if FLUX_NSFW_ENGINE is None:
+        try:
+            FLUX_NSFW_ENGINE = FluxNSFWEngine()
+        except Exception as e:
+            print(f"[NSFW] Failed to initialize engine: {e}")
+    return FLUX_NSFW_ENGINE
+
+@bot.message_handler(commands=['nsfw'])
+def handle_nsfw_command(message):
+    text = message.text.replace('/nsfw ', '').strip()
+    if not text:
+        bot.reply_to(message, "اكتب الوصف بعد الأمر.\nمثال: /nsfw girl in red lingerie lying on bed")
+        return
+        
+    bot.send_chat_action(message.chat.id, 'upload_photo')
+    
+    try:
+        engine = get_flux_engine()
+        result = engine.generate(text)
+        
+        if result['status'] == 'success':
+            bot.send_photo(message.chat.id, result['url'], caption=f"🔥 Result:\n{text}")
+        else:
+            bot.reply_to(message, f"❌ Error: {result['message']}")
+            
+    except Exception as e:
+        bot.reply_to(message, f"❌ System Error: {str(e)[:100]}")
+
+@bot.message_handler(commands=['realistic'])
+def handle_realistic_nsfw(message):
+    text = message.text.replace('/realistic ', '').strip()
+    if not text:
+        bot.reply_to(message, "اكتب الوصف بعد الأمر.\nمثال: /realistic couple in bed, sweat, detailed anatomy")
+        return
+        
+    bot.send_chat_action(message.chat.id, 'upload_photo')
+    
+    try:
+        engine = get_flux_engine()
+        realistic_prompt = f"hyperrealistic, 8k, uhd, macro details, skin texture, pores, veins, nsfw, explicit sex act, {text}"
+        result = engine.generate(realistic_prompt)
+        
+        if result['status'] == 'success':
+            bot.send_photo(message.chat.id, result['url'], caption=f"🔥 Hyper-Realistic:\n{text}")
+        else:
+            bot.reply_to(message, f"❌ Error: {result['message']}")
+            
+    except Exception as e:
+        bot.reply_to(message, f"❌ System Error: {str(e)[:100]}")
 print(f"HAX CORE v{HAX_ENGINE_VERSION} :: {PROVIDER} :: {HAX_MODEL} :: reasoning=HAX-managed")
 bot.infinity_polling(timeout=60)
