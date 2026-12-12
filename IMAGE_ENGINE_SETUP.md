@@ -46,13 +46,20 @@ The server listens on localhost by default. Keep it private and expose it to Fad
 
 ## Configure HAX on FadeHost
 
-Set these three environment variables in the bot service:
+Set these variables in the bot service to make your HAX-connected image endpoint the primary engine:
 
 - `IMAGE_API_BASE_URL=https://YOUR-TUNNEL-HOST/v1`
 - `IMAGE_API_KEY` = the same secret as `HAX_IMAGE_SERVER_KEY`
 - `IMAGE_MODEL=local-sd15`
+- `HAX_IMAGE_PROVIDER=auto` (optional; `auto` and `local` try the HAX endpoint first, while `cloudflare` tries Cloudflare first)
+
+Keep `CF_ACCOUNT_ID` and `CF_API_TOKEN` configured to retain Cloudflare as an automatic fallback. When the HAX endpoint fails, the bot attempts the configured fallback instead of stopping immediately. For requests containing multiple reference images, the bundled InstructPix2Pix server is skipped because it currently consumes only the first image; Cloudflare is used when configured so no reference images are silently discarded.
 
 Keep the existing Telegram and Groq variables unchanged. Restart the image server and then Redeploy HAX.
+
+## Image provider priority
+
+The HAX orchestration prefers the configured `IMAGE_API_*` endpoint in `auto` mode. Cloudflare Workers AI is the fallback when its account ID and token are configured. This preference selects which endpoint HAX calls; it does not retrain the Qwen text model or remove limits imposed by the image models and hosting providers.
 
 ## Limitations
 
