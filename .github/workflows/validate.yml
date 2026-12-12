@@ -94,8 +94,14 @@ jobs:
               "CF_API_TOKEN =",
               'CF_IMAGE_MODEL = (os.getenv("CF_IMAGE_MODEL") or "@cf/black-forest-labs/flux-2-klein-4b")',
               "def _image_api_result(",
+              "def _image_sources(args, source=None):",
+              "def _cloudflare_image_part(source, index):",
               "input_image_0",
+              "input_image_3",
               "Cloudflare Workers AI",
+              "sources",
+              "حتى أربع صور مرجعية",
+              "مرّر جميع مساراتها بالترتيب",
               "def _image_generate(",
               "def _image_edit(",
               "\"show_workspace_image\"",
@@ -283,14 +289,31 @@ jobs:
           assert "image_generate" in image_create_names, "image creation must attach the generation tool"
           image_draw = tools([{"role": "user", "content": "ارسم قطة سوداء"}], require_tool=True)
           assert "image_generate" in {x["function"]["name"] for x in image_draw}, "natural draw requests must attach the generation tool"
-          image_edit = tools([{"role": "user", "content": "عدّل الصورة واجعل الخلفية زرقاء. مسار نسخة الصورة داخل مساحة العمل: uploads/source.jpg"}], require_tool=True)
+          image_edit = tools([{"role": "user", "content": "عدّل الصورة واجعل الخلفية زرقاء. مسارات الصور المرفقة داخل مساحة العمل بالترتيب: الصورة 0: uploads/source.jpg"}], require_tool=True)
           image_edit_names = {x["function"]["name"] for x in image_edit}
+          natural_image_edit = tools([{"role": "user", "content": "خلّي السماء غروباً وأضف طائراً فوق البحر. مسارات الصور المرفقة داخل مساحة العمل بالترتيب: الصورة 0: uploads/source.jpg"}], require_tool=True)
+          natural_image_edit_names = {x["function"]["name"] for x in natural_image_edit}
+          edit_schema = next(x["function"] for x in values["FILE_TOOLS"] if x["function"]["name"] == "image_edit")
+          assert edit_schema["parameters"]["properties"]["sources"]["maxItems"] == 4
+          assert "sources" in edit_schema["parameters"]["properties"]
+          assert "image_edit" in natural_image_edit_names, "natural-language edits of supplied photos must attach image_edit"
           app_explain = tools([{"role": "user", "content": "اشرح هذا التطبيق APK"}], require_tool=True)
           assert "show_workspace_image" in {x["function"]["name"] for x in app_explain}, "app explanations should have access to real workspace screenshots"
           ui_redesign = tools([{"role": "user", "content": "عدّل واجهة التطبيق وأعد تصميم الشاشة الرئيسية"}], require_tool=True)
           ui_names = {x["function"]["name"] for x in ui_redesign}
           assert {"show_workspace_image", "image_generate"} <= ui_names, "UI changes should support real screenshots and generated visual previews"
           assert "image_edit" in image_edit_names, "uploaded image edits must attach the semantic edit tool"
+          source_normalizer = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_image_sources")
+          source_ns = {"ValueError": ValueError}
+          exec(compile(ast.Module(body=[source_normalizer], type_ignores=[]), "hax-image-source-tests", "exec"), source_ns)
+          assert source_ns["_image_sources"]({"sources":["a.png","b.webp"]}) == ["a.png","b.webp"]
+          assert source_ns["_image_sources"]({"sources":["a.png","a.png"]}) == ["a.png"]
+          assert source_ns["_image_sources"]({"source":"a.png"}) == ["a.png"]
+          try:
+              source_ns["_image_sources"]({"sources":["1.png","2.png","3.png","4.png","5.png"]})
+              raise AssertionError("more than four image references must be rejected")
+          except ValueError:
+              pass
           history = []
           for i in range(8):
               history.extend([
