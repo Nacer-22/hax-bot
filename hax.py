@@ -2139,6 +2139,7 @@ def _engine(m):
         "إدارة المحادثات: HAX\nتنسيق الأدوات والمهام: HAX\n"
         f"محرك النص الحالي: {HAX_MODEL}\n"
         f"محرك الرؤية: {HAX_VISION_MODEL or ('مدمج مع Qwen 3.8' if PROVIDER == 'groq' and HAX_MODEL == 'qwen/qwen3.8-27b' else 'غير مضبوط')}\n"
+        f"محرك الصور: {IMAGE_MODEL if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else 'غير مضبوط'}\n"
         f"مزود الاستدلال: {PROVIDER}\n"
         f"أمثلة التدريب المحلية: {hax_training_count()}"
     )
