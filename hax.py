@@ -644,7 +644,7 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
                 "system_tool_status", "run_workspace_tool", "request_resource_install",
                 "install_android_toolchain"
             })
-        has_uploaded_image = "مسار نسخة الصورة داخل مساحة العمل" in text
+        has_uploaded_image = ("مسار نسخة الصورة داخل مساحة العمل" in text or "مسارات الصور المرفقة داخل مساحة العمل" in text)
         image_create_intent = bool(re.search(
             r"(أنشئ|انشئ|إنشاء|انشاء|اصنع|صمّم|صمم|ولّد|ولد|ارسم|ارسملي|صايب|صايبلي|ديرلي|اعمل|اعمللي|generate|create|draw|make|design).{0,70}(صورة|صور|image|picture|illustration|wallpaper|logo|شعار|بوستر|ملصق|رسم|لوحة)|"
             r"(صورة|image|picture|شعار|بوستر|ملصق|لوحة).{0,50}(أنشئ|انشئ|اصنع|صمّم|صمم|ولّد|ولد|ارسم|صايب|ديرلي|اعمل|generate|create|draw)|"
@@ -874,7 +874,7 @@ def _image_sources(args, source=None):
 
 
 def _cloudflare_image_part(source, index):
-    """Convert a supported source image into Cloudflare's required sub-512px PNG part."""
+    """Convert a supported image into a PNG reference part named input_image_0 through input_image_3."""
     src = workspace_path(source)
     if not os.path.isfile(src):
         raise ValueError("الصورة المرجعية غير موجودة داخل مساحة HAX: " + str(source))
