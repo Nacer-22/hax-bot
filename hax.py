@@ -790,6 +790,113 @@ def _safe_zip_name(name):
         raise ValueError("مسار داخل الأرشيف غير آمن.")
     return name
 
+
+def _image_api_result(args, endpoint, source=None):
+    """Call an OpenAI-compatible image API and save a verified result in the HAX workspace."""
+    if not IMAGE_API_BASE_URL or not IMAGE_API_KEY or not IMAGE_MODEL:
+        raise RuntimeError(
+            "محرك الصور غير مضبوط بعد. أضف IMAGE_API_BASE_URL وIMAGE_API_KEY وIMAGE_MODEL "
+            "في متغيرات البيئة لدى الاستضافة؛ مفتاح Groq وحده لا ينشئ الصور."
+        )
+    prompt = str(args.get("prompt") or "").strip()
+    if not prompt:
+        raise ValueError("وصف الصورة فارغ.")
+    output_arg = str(args.get("output") or "").strip()
+    if not output_arg:
+        raise ValueError("يجب تحديد مسار حفظ الصورة الناتجة.")
+    size = str(args.get("size") or "1024x1024")
+    if size not in ("1024x1024", "1024x1536", "1536x1024"):
+        size = "1024x1024"
+    data = {"model": IMAGE_MODEL, "prompt": prompt, "n": "1", "size": size}
+    headers = {"Authorization": "Bearer " + IMAGE_API_KEY}
+    url = IMAGE_API_BASE_URL + endpoint
+    if source:
+        src = workspace_path(source)
+        if not os.path.isfile(src):
+            raise ValueError("الصورة الأصلية غير موجودة داخل مساحة HAX.")
+        if os.path.getsize(src) > 15 * 1024 * 1024:
+            raise ValueError("حجم الصورة الأصلية يتجاوز 15MB.")
+        mime = mimetypes.guess_type(src)[0] or "image/png"
+        with open(src, "rb") as stream:
+            response = requests.post(
+                url, headers=headers, data=data,
+                files={"image": (os.path.basename(src), stream, mime)},
+                timeout=(20, 300)
+            )
+    else:
+        response = requests.post(url, headers=headers, json=data, timeout=(20, 300))
+    if not response.ok:
+        detail = re.sub(r"\\s+", " ", response.text or "")[:600]
+        raise RuntimeError(
+            "تعذر على محرك الصور تنفيذ الطلب (HTTP " + str(response.status_code) + "). "
+            + (detail or "لم يرجع المزود تفاصيل.")
+        )
+    try:
+        payload = response.json()
+    except Exception as exc:
+        raise RuntimeError("أعاد محرك الصور استجابة JSON غير صالحة.") from exc
+    items = payload.get("data") if isinstance(payload, dict) else None
+    item = items[0] if isinstance(items, list) and items and isinstance(items[0], dict) else payload
+    binary = None
+    encoded = item.get("b64_json") if isinstance(item, dict) else None
+    if encoded:
+        try:
+            binary = base64.b64decode(encoded, validate=True)
+        except Exception as exc:
+            raise RuntimeError("بيانات الصورة المعادة من المزود تالفة.") from exc
+    elif isinstance(item, dict) and item.get("url"):
+        result_url = str(item["url"])
+        if not _is_public_http_url(result_url):
+            raise RuntimeError("رابط الصورة المعاد من المزود ليس رابطاً عاماً آمناً.")
+        image_response = requests.get(result_url, timeout=(10, 90), allow_redirects=False)
+        if 300 <= image_response.status_code < 400:
+            location = image_response.headers.get("Location")
+            target = urllib.parse.urljoin(result_url, location) if location else ""
+            if not target or not _is_public_http_url(target):
+                raise RuntimeError("رفض رابط إعادة توجيه غير آمن للصورة.")
+            image_response = requests.get(target, timeout=(10, 90), allow_redirects=False)
+        if not image_response.ok or not image_response.headers.get("Content-Type", "").lower().startswith("image/"):
+            raise RuntimeError("تعذر تنزيل ملف الصورة الناتج من مزود الصور.")
+        binary = image_response.content
+    if not binary:
+        raise RuntimeError("لم يُرجع محرك الصور ملف صورة في استجابته.")
+    if len(binary) > 20 * 1024 * 1024:
+        raise RuntimeError("الصورة الناتجة أكبر من الحد المسموح به (20MB).")
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(binary)) as picture:
+            picture.load()
+            requested_ext = os.path.splitext(output_arg)[1].lower()
+            if requested_ext not in ("", ".png", ".jpg", ".jpeg", ".webp"):
+                raise ValueError("امتداد الصورة الناتجة يجب أن يكون PNG أو JPG أو WEBP.")
+            format_map = {"": (picture.format or "PNG").upper(), ".png": "PNG",
+                          ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}
+            fmt_to_save = format_map[requested_ext]
+            if fmt_to_save not in ("PNG", "JPEG", "WEBP"):
+                raise ValueError("تنسيق الصورة المعادة غير مدعوم.")
+            output = workspace_path(output_arg)
+            if not requested_ext:
+                output += {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}[fmt_to_save]
+            save_image = picture
+            if fmt_to_save == "JPEG" and picture.mode not in ("RGB", "L"):
+                save_image = picture.convert("RGB")
+            os.makedirs(os.path.dirname(output), exist_ok=True)
+            tmp = output + ".hax-tmp"
+            save_image.save(tmp, format=fmt_to_save)
+            os.replace(tmp, output)
+    except Exception as exc:
+        raise RuntimeError("تعذر التحقق من الصورة الناتجة أو حفظها: " + str(exc)[:300]) from exc
+    return "تم تجهيز الصورة: " + os.path.relpath(output, WORKDIR)
+
+
+def _image_generate(args):
+    return _image_api_result(args, "/images/generations")
+
+
+def _image_edit(args):
+    return _image_api_result(args, "/images/edits", source=args.get("source"))
+
+
 def _image_transform(args):
     try: from PIL import Image, ImageOps
     except ImportError: raise ValueError("ثبت Pillow أولاً باستخدام install_python_package.")
