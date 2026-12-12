@@ -1837,6 +1837,7 @@ def main_keyboard():
         telebot.types.KeyboardButton("🔎 إعداد البحث"),
         telebot.types.KeyboardButton("🧠 مستويات الاستدلال"),
         telebot.types.KeyboardButton("🧰 الأدوات"),
+        telebot.types.KeyboardButton("🎨 محرك الصور"),
         telebot.types.KeyboardButton("⚙️ الإعدادات"),
         telebot.types.KeyboardButton("🧹 محادثة جديدة"),
         telebot.types.KeyboardButton("ℹ️ المساعدة")
@@ -1927,6 +1928,43 @@ def _search(m):
         reply_markup=search_keyboard()
     )
 
+def image_engine_status_text(check_connection=False):
+    if not (IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL):
+        return (
+            "🎨 محرك الصور المحلي: غير مربوط بعد.\n"
+            "يمكن تشغيل Stable Diffusion وInstructPix2Pix على VPS الخاص بك دون مفتاح API مدفوع.\n"
+            "راجع IMAGE_ENGINE_SETUP.md في مستودع HAX ثم اربط عنوان النفق بمتغيرات IMAGE_API_*."
+        )
+    status = (
+        "🎨 محرك الصور: مهيأ\n"
+        f"النموذج: {IMAGE_MODEL}\n"
+        "المصدر: محرك ذاتي الاستضافة، لا يستخدم مفتاح Groq لتوليد الصور."
+    )
+    if not check_connection:
+        return status
+    base = IMAGE_API_BASE_URL.rstrip("/")
+    if base.endswith("/v1"):
+        base = base[:-3]
+    try:
+        response = requests.get(
+            base + "/health",
+            headers={"Authorization": "Bearer " + IMAGE_API_KEY},
+            timeout=(4, 8)
+        )
+        if response.ok:
+            details = response.json()
+            if isinstance(details, dict) and details.get("ok"):
+                return status + "\nالحالة: متصل ويستجيب.\nالجهاز: " + str(details.get("device", "غير معروف"))
+        return status + "\nالحالة: تعذر التحقق (HTTP " + str(response.status_code) + ")."
+    except Exception as exc:
+        return status + "\nالحالة: غير متصل حالياً (" + str(exc)[:180] + ")."
+
+
+@bot.message_handler(commands=['image_engine'])
+def _image_engine(m):
+    bot.reply_to(m, image_engine_status_text(check_connection=True))
+
+
 @bot.message_handler(commands=['settings'])
 def _settings(m):
     mode = st(m.chat.id).get("reasoning_mode", DEFAULT_REASONING_MODE)
@@ -1934,8 +1972,9 @@ def _settings(m):
     bot.send_message(
         m.chat.id,
         "⚙️ إعدادات HAX AI\n\n"
-        f"الاستدلال: {reasoning_label(mode)}\nالبحث: {search_mode_label(search_mode)}\n\n"
-        "استخدم /think لتغيير الاستدلال أو /search لتغيير البحث.",
+        f"الاستدلال: {reasoning_label(mode)}\nالبحث: {search_mode_label(search_mode)}\n"
+        + "الصور: " + ("محرك ذاتي الاستضافة مهيأ" if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else "محرك الصور المحلي غير مربوط") + "\n\n"
+        "استخدم /think لتغيير الاستدلال أو /search للبحث أو /image_engine لمحرك الصور.",
         reply_markup=main_keyboard()
     )
 
@@ -2226,6 +2265,9 @@ def _t(m):
         return
     if menu_text == "🧰 الأدوات":
         _tools(m)
+        return
+    if menu_text == "🎨 محرك الصور":
+        _image_engine(m)
         return
     if menu_text == "⚙️ الإعدادات":
         _settings(m)
