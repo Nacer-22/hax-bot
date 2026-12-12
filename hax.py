@@ -537,6 +537,9 @@ def api(path, payload=None, method="POST"):
     raise RuntimeError("تعذر إكمال الاتصال بمزود الذكاء بعد محاولات تلقائية.") from last_error
 
 def hax_friendly_error(raw, low=""):
+    # Normalize exception objects before string matching or slicing.
+    raw = str(raw)
+    low = str(low or raw).lower()
     # Keep image-provider diagnostics separate from Groq text-provider limits.
     if "cloudflare workers ai" in low:
         match = re.search(r"HTTP\s+(\d{3})", raw, re.IGNORECASE)
