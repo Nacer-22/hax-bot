@@ -502,7 +502,7 @@ def _last_user_text(messages):
             )
     return ""
 
-def hax_tools_for_request(messages, require_tool=False, allow_web_search=True):
+def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, force_web_search=False):
     """Attach only the tool schemas relevant to this request; this saves Groq ITPM."""
     text = _last_user_text(messages)
     low = text.lower()
@@ -512,10 +512,10 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True):
         r"search|find|website|websites|sites|platforms|porn|adult|latest|recent|today|news)",
         low, re.I
     ))
-    if allow_web_search and search_intent:
+    if allow_web_search and (search_intent or force_web_search):
         selected.add("web_search")
     if require_tool:
-        selected.update({"list_files", "read_workspace_file", "file_info"})
+        selected.update({"list_files", "read_workspace_file", "file_info", "write_workspace_file", "replace_in_workspace_file"})
         if re.search(r"(apk|aab|jar|zip|7z|rar|أرشيف|تطبيق أندرويد|حزمة أندرويد)", low, re.I):
             selected.update({
                 "zip_list", "zip_extract", "zip_create", "zip_replace_entry",
@@ -528,7 +528,7 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True):
             selected.update({"replace_document_text", "request_resource_install"})
         if re.search(r"(xlsx|excel|جدول|خلية|spreadsheet)", low, re.I):
             selected.update({"set_spreadsheet_cell", "request_resource_install"})
-        if re.search(r"(أنشئ|انشئ|إنشاء|اكتب|احفظ|عدّل|عدل|غيّر|غير|ملف|كود|code|project|مشروع)", low, re.I):
+        if re.search(r"(أنشئ|انشئ|إنشاء|اكتب|احفظ|عدّل|عدل|غيّر|غير|إزالة|ازالة|احذف|حذف|تعديل|تغيير|ملف|كود|code|project|مشروع)", low, re.I):
             selected.update({"write_workspace_file", "replace_in_workspace_file"})
         if re.search(r"(انسخ|نسخة|copy|انقل|نقل|rename|move)", low, re.I):
             selected.update({"copy_workspace_file", "move_workspace_file"})
@@ -603,7 +603,11 @@ def _compact_groq_payload(payload):
         reduced["tools"] = hax_tools_for_request(
             compact_messages,
             require_tool=payload.get("tool_choice") == "required",
-            allow_web_search=True
+            allow_web_search=True,
+            force_web_search=any(
+                item.get("function", {}).get("name") == "web_search"
+                for item in payload.get("tools", [])
+            )
         )
         if not reduced["tools"]:
             reduced.pop("tools", None)
@@ -1349,7 +1353,7 @@ def request_resource_install(chat_id, resource, owner_id=None, cancel_event=None
             RESOURCE_APPROVALS.pop(request_id, None)
 
 def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mode="max",
-        chat_id=None, owner_id=None, enable_web_search=True):
+        chat_id=None, owner_id=None, enable_web_search=True, force_web_search=False):
     # HAX controls the workflow and reasoning profile; the configured model performs inference.
     mode = reasoning_mode if reasoning_mode in REASONING_MODES else DEFAULT_REASONING_MODE
     profile = REASONING_MODES[mode]
@@ -1375,7 +1379,8 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
         check_cancelled()
         choice = "required" if (require_tool and step == 0) else "auto"
         selected_tools = hax_tools_for_request(
-            msgs, require_tool=require_tool, allow_web_search=enable_web_search
+            msgs, require_tool=require_tool, allow_web_search=enable_web_search,
+            force_web_search=force_web_search
         )
         payload = {
             "model": hax_model_for_request(msgs),
@@ -1994,7 +1999,8 @@ def _t(m):
             reasoning_mode=mode,
             chat_id=m.chat.id,
             owner_id=m.from_user.id,
-            enable_web_search=(search_mode != "off")
+            enable_web_search=(search_mode != "off"),
+            force_web_search=(search_mode == "always")
         )
         if cancel_event.is_set():
             raise InterruptedError("تم إيقاف المهمة بناءً على طلبك.")
