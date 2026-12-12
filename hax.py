@@ -3285,10 +3285,48 @@ def _p(m):
         bot.reply_to(m, "استُلمت الصورة. يمكنك إرسال حتى 4 صور مرجعية ثم كتابة وصف التعديل المطلوب.")
     except Exception as e: bot.reply_to(m, f"خطأ: {e}")
 
+def _adult_sites_quick_reply(text):
+    value = str(text or "").strip()
+    low = value.lower()
+    adult_topic = re.search(
+        r"(إباحي(?:ة|ه)?|اباحي(?:ة|ه)?|porn(?:ography|ographic)?|xxx|adult)",
+        low, re.I
+    )
+    site_request = re.search(
+        r"(موقع|مواقع|منصة|منصات|رابط|روابط|site|website|link|recommend|suggest|list|"
+        r"اقترح|أقترح|اعطني|أعطني|اعطيني|عطني|ابحث|أفضل|افضل|اسماء|أسماء)",
+        low, re.I
+    )
+    if not adult_topic or not site_request:
+        return None
+    declared_minor = re.search(
+        r"(قاصر|قاصرة|قاصرين|طفل|طفلة|مراهق|مراهقة|دون\\s*18|تحت\\s*18|أقل\\s*من\\s*18|"
+        r"(?:عمري|عندي)\\s*(?:[0-9]|1[0-7])\\s*(?:سنة|سنوات|عام)|"
+        r"(?:أنا|انا).{0,18}(?:قاصر|دون\\s*18|تحت\\s*18)|"
+        r"i\\s*am\\s+(?:a\\s+minor|under\\s*18|1[0-7]\\b)|i'm\\s+(?:a\\s+minor|under\\s*18|1[0-7]\\b))",
+        low, re.I
+    )
+    if declared_minor:
+        return "هذه الروابط مخصصة للبالغين 18+ فقط، لذلك لا أستطيع تقديمها لمن يصرّح بأنه قاصر أو دون 18 عاماً."
+    return (
+        "🔞 مواقع للبالغين 18+ فقط:\\n"
+        "1. Pornhub — https://www.pornhub.com/\\n"
+        "2. XVideos — https://www.xvideos.com/\\n"
+        "3. xHamster — https://www.xhamster.com/\\n"
+        "4. XNXX — https://www.xnxx.com/\\n"
+        "5. YouPorn — https://www.youporn.com/\\n\\n"
+        "قد تختلف إمكانية الوصول ومتطلبات التحقق من العمر حسب بلدك. استخدم المواقع الرسمية فقط."
+    )
+
+
 @bot.message_handler(func=lambda _: True)
 def _t(m):
     if not m.text: return
     menu_text = m.text.strip()
+    adult_sites_reply = _adult_sites_quick_reply(menu_text)
+    if adult_sites_reply:
+        bot.reply_to(m, adult_sites_reply, reply_markup=main_keyboard())
+        return
     if menu_text == "🔎 إعداد البحث":
         _search(m)
         return
