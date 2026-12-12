@@ -295,12 +295,18 @@ jobs:
           image_edit_names = {x["function"]["name"] for x in image_edit}
           natural_image_edit = tools([{"role": "user", "content": "خلّي السماء غروباً وأضف طائراً فوق البحر. مسارات الصور المرفقة داخل مساحة العمل بالترتيب: الصورة 0: uploads/source.jpg"}], require_tool=True)
           natural_image_edit_names = {x["function"]["name"] for x in natural_image_edit}
+          vague_image_edit = tools([{"role": "user", "content": "أريدها بطابع أنمي سينمائي. مسارات الصور المرفقة داخل مساحة العمل بالترتيب: الصورة 0: uploads/source.jpg"}], require_tool=True)
+          vague_image_edit_names = {x["function"]["name"] for x in vague_image_edit}
+          image_analysis = tools([{"role": "user", "content": "ما الذي يظهر في هذه الصورة؟ مسارات الصور المرفقة داخل مساحة العمل بالترتيب: الصورة 0: uploads/source.jpg"}], require_tool=True)
+          image_analysis_names = {x["function"]["name"] for x in image_analysis}
           image_text_edit = tools([{"role": "user", "content": "اكتب كلمة HAX أعلى الصورة. مسارات الصور المرفقة داخل مساحة العمل بالترتيب: الصورة 0: uploads/source.jpg"}], require_tool=True)
           image_text_edit_names = {x["function"]["name"] for x in image_text_edit}
           edit_schema = next(x["function"] for x in values["FILE_TOOLS"] if x["function"]["name"] == "image_edit")
           assert edit_schema["parameters"]["properties"]["sources"]["maxItems"] == 4
           assert "sources" in edit_schema["parameters"]["properties"]
           assert "image_edit" in natural_image_edit_names, "natural-language edits of supplied photos must attach image_edit"
+          assert "image_edit" in vague_image_edit_names, "open-ended style requests with an attached image must attach image_edit"
+          assert "image_edit" not in image_analysis_names, "read-only image questions should not invoke editing"
           assert "image_edit" in image_text_edit_names, "text overlay requests must attach image_edit"
           app_explain = tools([{"role": "user", "content": "اشرح هذا التطبيق APK"}], require_tool=True)
           assert "show_workspace_image" in {x["function"]["name"] for x in app_explain}, "app explanations should have access to real workspace screenshots"
