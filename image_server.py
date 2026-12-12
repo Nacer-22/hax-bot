@@ -16,7 +16,7 @@ from PIL import Image, ImageOps
 
 APP_TITLE = "HAX Local Image Engine"
 API_KEY = os.getenv("HAX_IMAGE_SERVER_KEY", "").strip()
-GEN_MODEL = os.getenv("HAX_IMAGE_GENERATION_MODEL", "runwayml/stable-diffusion-v1-5").strip()
+GEN_MODEL = os.getenv("HAX_IMAGE_GENERATION_MODEL", "SG161222/Realistic_Vision_V5.1_noVAE").strip()
 EDIT_MODEL = os.getenv("HAX_IMAGE_EDIT_MODEL", "timbrooks/instruct-pix2pix").strip()
 CACHE_DIR = os.path.expanduser(os.getenv("HF_HOME", "~/.cache/huggingface"))
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
