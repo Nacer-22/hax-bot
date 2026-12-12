@@ -3325,7 +3325,7 @@ def _t(m):
     menu_text = m.text.strip()
     adult_sites_reply = _adult_sites_quick_reply(menu_text)
     if adult_sites_reply:
-        bot.reply_to(m, adult_sites_reply, reply_markup=main_keyboard())
+        send_answer_with_notice(m.chat.id, adult_sites_reply)
         return
     if menu_text == "🔎 إعداد البحث":
         _search(m)
