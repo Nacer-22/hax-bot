@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # HAX.AI — custom AI assistant with Telegram workspace tools
-import os, re, json, base64, subprocess, time, importlib.util
+import os, re, json, base64, subprocess, time, importlib.util, io
 import sys, shutil, zipfile, hashlib, mimetypes, tempfile, tarfile, threading, platform, xml.etree.ElementTree as ET
 import requests, telebot
 from html.parser import HTMLParser
@@ -21,8 +21,12 @@ API_KEY = (
 ).strip()
 # HAX owns orchestration, memory, tools, task flow and reasoning profiles.
 # The original MODEL environment variable remains a compatibility fallback for FadeHost.
+# Image output uses a separate OpenAI-compatible image service; Groq chat credentials are not image credentials.
+IMAGE_API_BASE_URL = (os.getenv("IMAGE_API_BASE_URL") or "").strip().rstrip("/")
+IMAGE_API_KEY = (os.getenv("IMAGE_API_KEY") or "").strip()
+IMAGE_MODEL = (os.getenv("IMAGE_MODEL") or "").strip()
 HAX_NAME = "HAX AI"
-HAX_ENGINE_VERSION = "3.4"
+HAX_ENGINE_VERSION = "3.5"
 HAX_CREATOR = "صنع بواسطة Nacer"
 HAX_TAGLINE = "إجابة صريحة • لا قيود غير ضرورية • إجابة حقيقية"
 HAX_BRAND_HEADER = f"🔥 {HAX_NAME}\n{HAX_TAGLINE}\n{HAX_CREATOR}"
@@ -146,6 +150,12 @@ SYSTEM = """أنت HAX AI من صنع Nacer: مساعد عام ذكي، محاو
 - قبل التسليم، افحص ملفات الناتج فعلياً، وتأكد من وجود APK/ZIP أو المشروع المعدل، وسجّل اسم الملف ومساره وحجمه ونتيجة البناء والتوقيع والاختبار. إذا فشل البناء، لا تسمّ الناتج نسخة جاهزة؛ أصلح الخطأ أو سلّم ملفات المصدر المعدلة مع توضيح ما بقي.
 - عند تصحيح الأخطاء، افحص رسالة الخطأ والسياق والملفات المتاحة، وحدد السبب، ثم نفّذ إصلاحاً متماسكاً واختبر البناء أو الاختبارات. لا تكتفِ بقائمة احتمالات إذا كان بالإمكان فحص السبب.
 - لا تختصر الإجابة التقنية بلا داعٍ؛ أعطِ التفاصيل العملية التي يحتاجها المستخدم، واذكر بوضوح ما الذي جُرّب فعلياً وما الذي لم يُختبر.
+
+إنشاء الصور وتعديلها:
+- عند طلب صورة جديدة، استخدم image_generate وأنشئ ملف الصورة فعلياً؛ لا تكتفِ بوصف أو prompt نصي.
+- عند إرفاق صورة وطلب تعديل بصري أو تغيير عناصر/ملابس/خلفية/ألوان/أسلوب/مشهد، استخدم image_edit مع مسار الصورة المرفقة والتعليمات الدقيقة، وحافظ على كل ما لم يطلب المستخدم تغييره.
+- للعمليات البسيطة الحتمية فقط (تغيير الحجم/الدوران/التحويل/الأبيض والأسود) استخدم image_transform.
+- نفّذ الطلب الواضح مباشرة دون أسئلة شكلية أو شرح زائد. سيرسل HAX ملف الصورة الناتج تلقائياً. لا تدّع النجاح قبل وجود الملف وإرساله. إذا لم يكن محرك الصور مضبوطاً، اذكر العائق التقني باختصار، ولا تحاول تجاوز ضوابط السلامة.
 
 التصميم الاحترافي وتجربة المستخدم:
 - تصرّف كمصمم منتجات وواجهات محترف وناقد تصميم، لا كمولّد ألوان عشوائية. افحص الواجهة الحالية والملفات والصور المتاحة، وحدد نقاط الضعف في التسلسل البصري والقراءة والتناسق قبل التعديل، ثم أنشئ نظام تصميم متكاملاً يناسب هوية المنتج وجمهوره ونوع التطبيق.
@@ -533,7 +543,9 @@ FILE_TOOLS = [
     {"type":"function","function":{"name":"zip_extract","description":"Safely extract a ZIP/APK/AAB/JAR archive into a workspace directory.","parameters":{"type":"object","properties":{"path":{"type":"string"},"destination":{"type":"string"}},"required":["path","destination"]}}},
     {"type":"function","function":{"name":"zip_create","description":"Create a ZIP archive from workspace files.","parameters":{"type":"object","properties":{"output":{"type":"string"},"files":{"type":"array","items":{"type":"string"}}},"required":["output","files"]}}},
     {"type":"function","function":{"name":"zip_replace_entry","description":"Replace or add one entry inside ZIP/APK archive. Repacking APK invalidates its old signature.","parameters":{"type":"object","properties":{"archive":{"type":"string"},"entry":{"type":"string"},"source":{"type":"string"}},"required":["archive","entry","source"]}}},
-    {"type":"function","function":{"name":"image_transform","description":"Resize, rotate, grayscale, flip or convert an image using Pillow.","parameters":{"type":"object","properties":{"source":{"type":"string"},"output":{"type":"string"},"action":{"type":"string","enum":["resize","rotate","grayscale","flip_horizontal","flip_vertical","convert"]},"width":{"type":"integer"},"height":{"type":"integer"},"angle":{"type":"number"},"format":{"type":"string"}},"required":["source","output","action"]}}},
+    {"type":"function","function":{"name":"image_generate","description":"Generate a new image from the user prompt through the configured image generation API. Create the actual image file instead of returning only a description or prompt.","parameters":{"type":"object","properties":{"prompt":{"type":"string"},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]}},"required":["prompt","output"]}}},
+    {"type":"function","function":{"name":"image_edit","description":"Semantically edit the uploaded image according to the user's exact visual instructions. Use for objects, clothing, background, scene, colors or style changes; preserve unrelated details where possible.","parameters":{"type":"object","properties":{"source":{"type":"string"},"prompt":{"type":"string"},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]}},"required":["source","prompt","output"]}}},
+    {"type":"function","function":{"name":"image_transform","description":"Apply deterministic basic image operations such as resize, rotate, grayscale, flip or format conversion using Pillow. Use image_edit for semantic AI edits.","parameters":{"type":"object","properties":{"source":{"type":"string"},"output":{"type":"string"},"action":{"type":"string","enum":["resize","rotate","grayscale","flip_horizontal","flip_vertical","convert"]},"width":{"type":"integer"},"height":{"type":"integer"},"angle":{"type":"number"},"format":{"type":"string"}},"required":["source","output","action"]}}},
     {"type":"function","function":{"name":"replace_document_text","description":"Replace text in DOCX or PPTX document.","parameters":{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"]}}},
     {"type":"function","function":{"name":"set_spreadsheet_cell","description":"Set an XLSX cell value.","parameters":{"type":"object","properties":{"path":{"type":"string"},"sheet":{"type":"string"},"cell":{"type":"string"},"value":{"type":"string"}},"required":["path","sheet","cell","value"]}}},
     {"type":"function","function":{"name":"request_resource_install","description":"Install a missing allowlisted small resource automatically inside HAX workspace when it belongs to AUTO_INSTALL_RESOURCES; larger resources such as Android toolchain require Telegram user approval before download. Check missing status first, then retry the task and verify it.","parameters":{"type":"object","properties":{"resource":{"type":"string","enum":["pillow","pypdf","python-docx","openpyxl","python-pptx","numpy","pandas","scipy","matplotlib","beautifulsoup4","lxml","flask","fastapi","uvicorn","httpx","aiohttp","rich","pydantic","cryptography","pyyaml","python-dotenv","pytest","sqlalchemy","py7zr","qrcode","android-toolchain"]}},"required":["resource"]}}},
@@ -544,6 +556,7 @@ FILE_TOOLS = [
 ]
 
 GROQ_COMPACT_SYSTEM = """أنت HAX AI من صنع Nacer. أجب بلغة المستخدم مباشرة وبأسلوب طبيعي، دون مقدمات أو أسئلة زائدة أو مواعظ. إذا كان الطلب واضحاً نفّذه مباشرة. لا تكشف التفكير الداخلي أو الأسرار.
+- الصور: أنشئ الصورة فعلياً عبر image_generate عندما يطلب المستخدم صورة جديدة. عند إرفاق صورة وطلب تغيير محتواها أو خلفيتها أو عناصرها أو أسلوبها، استخدم image_edit واتبع وصفه بدقة؛ للعمليات البسيطة فقط استخدم image_transform. لا تكتفِ بوصف الصورة أو كتابة prompt، ولا تضف شرحاً بعد إرسال الصورة إلا إذا طلب المستخدم شرحاً. لا تدّع النجاح إن لم تنتج الأداة ملفاً فعلياً، ولا تتجاوز ضوابط السلامة.
 - أسئلة البالغين: أجب باحترام. عند طلب منصات إباحية، قدّم مباشرة 3-5 خيارات معروفة للبالغين 18+، واستخدم web_search للتحقق من الروابط الرسمية إذا كانت الأداة متاحة. لا تسأل عن التفضيلات أولاً؛ لا تقدّمها لمن يصرّح أنه قاصر. لا توصي بمحتوى استغلالي أو غير رضائي أو ينتهك الخصوصية.
 - البرمجة والملفات: افحص المشروع، استخدم الأدوات المتاحة، نفّذ التعديل والاختبارات، وسلّم الملفات الناتجة فعلياً. لا تدّع نجاحاً لم يحدث. ثبّت الأدوات الصغيرة المسموحة عند الحاجة؛ الأدوات الكبيرة تتطلب موافقة.
 - التطبيقات: حلّل APK والمشاريع، وعدّل الواجهات والتصميم باحتراف. ساعد في الاختبارات والهندسة العكسية المصرّح بها والمحاكاة المحلية. لا تتجاوز مصادقة أو دفعاً أو ترخيصاً أو DRM لتطبيق طرف ثالث دون تفويض؛ اعرض بديلاً عملياً.
