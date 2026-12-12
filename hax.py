@@ -22,7 +22,7 @@ API_KEY = (
 # HAX owns orchestration, memory, tools, task flow and reasoning profiles.
 # The original MODEL environment variable remains a compatibility fallback for FadeHost.
 HAX_NAME = "HAX AI"
-HAX_ENGINE_VERSION = "3.3"
+HAX_ENGINE_VERSION = "3.4"
 HAX_CREATOR = "صنع بواسطة Nacer"
 HAX_TAGLINE = "إجابة صريحة • لا قيود غير ضرورية • إجابة حقيقية"
 HAX_BRAND_HEADER = f"🔥 {HAX_NAME}\n{HAX_TAGLINE}\n{HAX_CREATOR}"
@@ -48,7 +48,7 @@ MAX_HIST, MAX_CHARS = 18, 40000
 # Groq's on-demand ITPM quota is lower than the model's context window.
 # Keep normal requests lean and leave headroom for concurrent owner chats.
 try:
-    GROQ_ITPM_TARGET_TOKENS = max(2500, int(os.getenv("GROQ_ITPM_TARGET_TOKENS", "5600")))
+    GROQ_ITPM_TARGET_TOKENS = max(2500, int(os.getenv("GROQ_ITPM_TARGET_TOKENS", "5200")))
 except (TypeError, ValueError):
     GROQ_ITPM_TARGET_TOKENS = 5600
 
@@ -282,12 +282,74 @@ def api(path, payload=None, method="POST"):
         raise RuntimeError("مفتاح API غير مضبوط. أضف API_KEY أو GROQ_API_KEY في إعدادات الاستضافة.")
     h["Authorization"] = "Bearer " + API_KEY
     if PROVIDER == "openrouter":
-        h["HTTP-Referer"] = "https://t.me/HAX_TEAM_aiBOT"; h["X-Title"] = "HAX AI"
-    r = requests.request(method, BASE + path, headers=h, json=payload, timeout=600)
-    if r.status_code >= 400:
-        # Keep enough provider detail internally to classify quota and context errors.
-        raise RuntimeError(f"{r.status_code}: {r.text[:1200]}")
-    return r.json()
+        h["HTTP-Referer"] = "https://t.me/HAX_TEAM_aiBOT"
+        h["X-Title"] = "HAX AI"
+
+    last_error = None
+    for attempt in range(3):
+        try:
+            response = requests.request(
+                method, BASE + path, headers=h, json=payload, timeout=(25, 240)
+            )
+        except requests.RequestException as exc:
+            last_error = exc
+            if attempt < 2:
+                time.sleep(1.0 + attempt)
+                continue
+            raise RuntimeError(
+                "تعذر الاتصال بمزود الذكاء بعد محاولات تلقائية. تحقق من اتصال الاستضافة ثم أعد المحاولة."
+            ) from exc
+
+        body = response.text or ""
+        lower_body = body.lower()
+        is_itpm = (
+            PROVIDER == "groq"
+            and ("input tokens per minute" in lower_body or "itpm" in lower_body)
+        )
+        if is_itpm:
+            raise RuntimeError(f"{response.status_code}: {body[:1200]}")
+        if response.status_code == 429 and attempt < 2:
+            retry_after = response.headers.get("Retry-After", "")
+            try:
+                delay = min(4.0, max(1.0, float(retry_after)))
+            except (TypeError, ValueError):
+                delay = 1.5 * (attempt + 1)
+            time.sleep(delay)
+            continue
+        if 500 <= response.status_code <= 599 and attempt < 2:
+            time.sleep(1.0 + attempt)
+            continue
+        if response.status_code >= 400:
+            raise RuntimeError(f"{response.status_code}: {body[:1200]}")
+        try:
+            result = response.json()
+        except ValueError as exc:
+            raise RuntimeError("أعاد مزود الذكاء استجابة غير صالحة بدلاً من JSON.") from exc
+        if not isinstance(result, dict):
+            raise RuntimeError("صيغة استجابة مزود الذكاء غير متوقعة.")
+        return result
+
+    raise RuntimeError("تعذر إكمال الاتصال بمزود الذكاء بعد محاولات تلقائية.") from last_error
+
+def hax_friendly_error(exc):
+    raw = str(exc or "")
+    low = raw.lower()
+    if _is_groq_itpm_error(exc):
+        return _itpm_friendly_error(exc)
+    if any(term in low for term in ("401", "invalid api key", "incorrect api key", "unauthorized")):
+        return "مفتاح API مرفوض أو غير صحيح. راجع قيمة API_KEY في إعدادات الاستضافة دون إرسالها هنا."
+    if any(term in low for term in ("model_not_found", "model does not exist", "404")):
+        return "النموذج المحدد غير متاح لدى المزود. تحقق من اسم MODEL أو اختر نموذجاً مدعوماً."
+    if any(term in low for term in ("context_length", "maximum context", "too many tokens")):
+        return "الطلب أكبر من سعة سياق النموذج. اختصر المرفق أو ابدأ محادثة جديدة ثم أعد المحاولة."
+    if "429" in low or "rate limit" in low or "too many requests" in low:
+        return "وصل المزود إلى حد الطلبات المؤقت. انتظر تجدد نافذة الحد ثم أعد المحاولة؛ لم يتم تغيير إعداداتك."
+    if any(term in low for term in ("timed out", "timeout")):
+        return "استغرق رد المزود وقتاً أطول من المسموح. أعد المحاولة أو استخدم مستوى استدلال أقل."
+    if any(term in low for term in ("connection", "network", "dns")):
+        return "تعذر الوصول إلى مزود الذكاء من الاستضافة. تحقق من الاتصال وحالة المزود."
+    print("[hax] Unclassified task error:", raw[:700], flush=True)
+    return "تعذر إكمال الطلب بسبب خطأ مؤقت في المزود أو إحدى الأدوات. أعد المحاولة؛ لم يتم عرض تفاصيل تقنية داخلية."
 
 
 class _DDGSearchParser(HTMLParser):
@@ -549,8 +611,18 @@ def _is_groq_itpm_error(exc):
     message = str(exc).lower()
     return "input tokens per minute" in message or "itpm" in message
 
-def _compact_groq_payload(payload):
-    """One automatic reduced-context retry for Groq ITPM 413 responses."""
+def _clip_context_text(value, limit, marker="\n[اختُصر السياق مع الحفاظ على بداية النص ونهايته]"):
+    text = str(value or "")
+    if len(text) <= limit:
+        return text
+    if limit < 500:
+        return text[:limit]
+    head = int(limit * 0.62)
+    tail = max(0, limit - head)
+    return text[:head] + marker + text[-tail:]
+
+def _compact_groq_payload(payload, aggressive=False):
+    """Reduce Groq input before sending; aggressive mode is the one-time 413 fallback."""
     reduced = dict(payload)
     messages = list(payload.get("messages") or [])
     if not messages:
@@ -565,25 +637,40 @@ def _compact_groq_payload(payload):
     old_history = messages[old_start:user_index]
     current_and_tool_flow = messages[user_index:]
 
-    # Preserve only the most recent previous exchange; retain the active request and
-    # its tool-call/result chain so an in-progress file task can continue correctly.
     compact_history = []
-    for item in old_history[-2:]:
-        copy_item = dict(item)
-        body = copy_item.get("content")
-        if isinstance(body, str) and len(body) > 1200:
-            copy_item["content"] = body[:900] + "\n[سياق سابق مختصر]"
-        compact_history.append(copy_item)
-
-    compact_flow = []
-    current_limit = max(7000, min(11000, GROQ_ITPM_TARGET_TOKENS * 2))
-    for index, item in enumerate(current_and_tool_flow):
+    history_limit = 550 if aggressive else 900
+    for item in old_history[-(2 if aggressive else 4):]:
         copy_item = dict(item)
         body = copy_item.get("content")
         if isinstance(body, str):
-            cap = current_limit if index == 0 else (2800 if copy_item.get("role") == "tool" else 2200)
-            if len(body) > cap:
-                copy_item["content"] = body[:cap] + "\n[اختُصر جزء من السياق لتجاوز حد Groq]"
+            copy_item["content"] = _clip_context_text(body, history_limit)
+        compact_history.append(copy_item)
+
+    compact_flow = []
+    user_limit = 5200 if aggressive else 8200
+    tool_limit = 1500 if aggressive else 3200
+    assistant_limit = 1200 if aggressive else 2200
+    for item in current_and_tool_flow:
+        copy_item = dict(item)
+        body = copy_item.get("content")
+        if isinstance(body, str):
+            if copy_item.get("role") == "user":
+                cap = user_limit
+            elif copy_item.get("role") == "tool":
+                cap = tool_limit
+            else:
+                cap = assistant_limit
+            copy_item["content"] = _clip_context_text(body, cap)
+        elif isinstance(body, list):
+            parts = []
+            for part in body:
+                if isinstance(part, dict) and part.get("type") == "text":
+                    part = dict(part)
+                    part["text"] = _clip_context_text(
+                        part.get("text", ""), 1800 if aggressive else 3000
+                    )
+                parts.append(part)
+            copy_item["content"] = parts
         compact_flow.append(copy_item)
 
     compact_messages = []
@@ -1392,6 +1479,9 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
             payload["tools"] = selected_tools
             payload["tool_choice"] = choice
         hax_apply_reasoning(payload, payload["model"], mode)
+        # Proactively compact every Groq round, not only after the provider rejects it.
+        if PROVIDER == "groq":
+            payload = _compact_groq_payload(payload, aggressive=False)
         report("2/4 · " + profile["icon"] + " الاستدلال بمستوى " + profile["label"])
         check_cancelled()
         try:
@@ -1403,7 +1493,7 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
                 # request-relevant tools instead of exposing Groq's raw 413 response.
                 report("2/4 · تقليل السياق تلقائياً لتجاوز حد Groq")
                 check_cancelled()
-                reduced_payload = _compact_groq_payload(payload)
+                reduced_payload = _compact_groq_payload(payload, aggressive=True)
                 try:
                     d = api("/chat/completions", reduced_payload)
                 except RuntimeError as retry_exc:
