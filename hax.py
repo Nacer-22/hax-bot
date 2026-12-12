@@ -3289,7 +3289,7 @@ def _adult_sites_quick_reply(text):
     value = str(text or "").strip()
     low = value.lower()
     adult_topic = re.search(
-        r"(إباحي(?:ة|ه)?|اباحي(?:ة|ه)?|porn(?:ography|ographic)?|xxx|adult)",
+        r"(إباحي(?:ة|ه)?|اباحي(?:ة|ه)?|porn(?:ography|ographic)?|xxx|adult|xvideos|xnxx|xhamster|youporn|redtube|18\s*\+|للبالغين|بالغين|للكبار|الكبار)",
         low, re.I
     )
     site_request = re.search(
