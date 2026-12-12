@@ -599,7 +599,21 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
                 "system_tool_status", "run_workspace_tool", "request_resource_install",
                 "install_android_toolchain"
             })
-        if re.search(r"(صورة|صور|image|resize|rotate|grayscale|قص الصورة|حوّل الصورة)", low, re.I):
+        has_uploaded_image = "مسار نسخة الصورة داخل مساحة العمل" in text
+        image_create_intent = bool(re.search(
+            r"(أنشئ|انشئ|إنشاء|انشاء|اصنع|صمّم|صمم|ولّد|ولد|ارسم|generate|create|draw).{0,70}(صورة|صور|image|picture|illustration|wallpaper|logo)|"
+            r"(صورة|image|picture).{0,50}(أنشئ|انشئ|اصنع|صمّم|صمم|ولّد|ولد|ارسم|generate|create|draw)",
+            low, re.I
+        ))
+        image_edit_intent = has_uploaded_image and bool(re.search(
+            r"(عدّل|عدل|غيّر|غير|حوّل|حول|استبدل|أزل|ازل|احذف|أضف|اضف|اجعل|بدّل|بدل|remove|replace|add|change|edit|modify|transform|background|style)",
+            low, re.I
+        ))
+        if image_create_intent:
+            selected.add("image_generate")
+        if image_edit_intent:
+            selected.add("image_edit")
+        if has_uploaded_image and re.search(r"(صورة|صور|image|resize|rotate|grayscale|قص الصورة|حوّل الصورة)", low, re.I):
             selected.update({"image_transform", "request_resource_install"})
         if re.search(r"(docx|pptx|مستند|وورد|بوربوينت)", low, re.I):
             selected.update({"replace_document_text", "request_resource_install"})
@@ -1562,7 +1576,8 @@ def request_resource_install(chat_id, resource, owner_id=None, cancel_event=None
             RESOURCE_APPROVALS.pop(request_id, None)
 
 def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mode="max",
-        chat_id=None, owner_id=None, enable_web_search=True, force_web_search=False):
+        chat_id=None, owner_id=None, enable_web_search=True, force_web_search=False,
+        output_images=None):
     # HAX controls the workflow and reasoning profile; the configured model performs inference.
     mode = reasoning_mode if reasoning_mode in REASONING_MODES else DEFAULT_REASONING_MODE
     profile = REASONING_MODES[mode]
@@ -1699,6 +1714,12 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
                 report("3/4 · " + labels.get(name, "تنفيذ أداة HAX") + "...")
                 args = json.loads(call["function"].get("arguments") or "{}")
                 result = run_file_tool(name, args, chat_id=chat_id, owner_id=owner_id, cancel_event=cancel_event)
+                if output_images is not None and name in ("image_generate", "image_edit", "image_transform"):
+                    image_output = args.get("output")
+                    if image_output:
+                        image_path = workspace_path(image_output)
+                        if os.path.isfile(image_path):
+                            output_images.append(image_path)
             except InterruptedError:
                 raise
             except Exception as e:
@@ -2219,9 +2240,18 @@ def _t(m):
         msgs += [{"role": x["role"], "content": x["content"]} for x in s["hist"][-MAX_HIST:]]
         msgs.append({"role": "user", "content": content(m.text, s)})
         image_transform_request = bool(s.get("file") and s["file"].get("kind") == "image" and re.search(r"(عدّل|عدل|غيّر|غير|حوّل|حول|دوّر|دور|قص|كبّر|صغّر|resize|convert|rotate|grayscale|flip)", m.text, re.I))
-        if image_transform_request and not HAX_VISION_MODEL and isinstance(msgs[-1]["content"], list):
+        image_generation_request = bool(re.search(
+            r"(أنشئ|انشئ|إنشاء|انشاء|اصنع|صمّم|صمم|ولّد|ولد|ارسم|generate|create|draw).{0,70}(صورة|صور|image|picture|illustration|wallpaper|logo)|"
+            r"(صورة|image|picture).{0,50}(أنشئ|انشئ|اصنع|صمّم|صمم|ولّد|ولد|ارسم|generate|create|draw)",
+            m.text, re.I
+        ))
+        image_edit_request = bool(s.get("file") and s["file"].get("kind") == "image" and re.search(
+            r"(عدّل|عدل|غيّر|غير|حوّل|حول|استبدل|أزل|ازل|احذف|أضف|اضف|اجعل|بدّل|بدل|remove|replace|add|change|edit|modify|transform|background|style)",
+            m.text, re.I
+        ))
+        if image_transform_request and not HAX_VISION_MODEL and not (PROVIDER == "groq" and HAX_MODEL == "qwen/qwen3.8-27b") and isinstance(msgs[-1]["content"], list):
             msgs[-1]["content"] = msgs[-1]["content"][0]["text"]
-        file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary") or image_transform_request
+        file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary") or image_transform_request or image_generation_request or image_edit_request
         progress("1/4 · فهم الطلب وتحديد المطلوب")
         out = llm(
             msgs,
