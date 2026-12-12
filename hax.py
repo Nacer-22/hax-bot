@@ -451,11 +451,41 @@ def api(path, payload=None, method="POST"):
 
     last_error = None
     for attempt in range(3):
-        try:
-                    # تقليل السياق لتجنب حد الرموز المجاني
+                try:
+            # --- 1. تقليص السياق لتجنب حد الرموز المجاني ---
             if payload and "messages" in payload and len(payload["messages"]) > 6:
                 payload["messages"] = [payload["messages"][0]] + payload["messages"][-5:]
+
+            # --- 2. ذكاء اصطناعي لتقليل استدعاء الأدوات غير الضرورية ---
+            # نبحث في آخر رسالة من المستخدم عما إذا كانت تحتاج بحث أو صور
+            last_msg_content = ""
+            if payload.get("messages"):
+                last_user = next((m for m in reversed(payload["messages"]) if m.get("role") == "user"), None)
+                if last_user:
+                    content = last_user.get("content", "")
+                    last_msg_content = str(content).lower() if isinstance(content, str) else ""
+
+            # كلمات مفتاحية تدل على حاجة للبحث أو الصور
+            needs_search = any(kw in last_msg_content for kw in ["بحث", "ما هو", "متى", "كيف", "اخبار", "news", "search", "what is", "who"])
+            needs_image = any(kw in last_msg_content for kw in ["صورة", "ارسم", "صور", "image", "draw", "picture", "photo"])
+
+            # إذا لم تكن هناك حاجة واضحة، نزيل أدوات البحث والصور لتوفير المساحة
+            if "tools" in payload:
+                keep_tools = []
+                for tool in payload["tools"]:
+                    name = tool.get("function", {}).get("name", "")
+                    # نحتفظ بأدوات الملفات دائماً
+                    if name in ("list_files", "read_workspace_file", "write_workspace_file", "replace_in_workspace_file", "file_info", "zip_list", "zip_extract", "zip_create"):
+                        keep_tools.append(tool)
+                    # نضيف البحث فقط إذا طلبه المستخدم صراحة
+                    elif name == "web_search" and needs_search:
+                        keep_tools.append(tool)
+                    # نضيف الصور فقط إذا طلبها المستخدم صراحة
+                    elif name in ("image_generate", "image_edit") and needs_image:
+                        keep_tools.append(tool)
                 
+                payload["tools"] = keep_tools
+
             response = requests.request(
                 method, BASE + path, headers=h, json=payload, timeout=(25, 240)
             )
