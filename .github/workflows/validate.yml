@@ -102,6 +102,8 @@ jobs:
               "sources",
               "حتى أربع صور مرجعية",
               "مرّر جميع مساراتها بالترتيب",
+              "Use reference-image order exactly as supplied.",
+              "Match the base image orientation/aspect ratio by default",
               "def _image_generate(",
               "def _image_edit(",
               "\"show_workspace_image\"",
