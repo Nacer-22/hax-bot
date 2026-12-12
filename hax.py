@@ -159,9 +159,11 @@ SYSTEM = """أنت HAX AI من صنع Nacer: مساعد عام ذكي، محاو
 
 إنشاء الصور وتعديلها:
 - عند طلب صورة جديدة، استخدم image_generate وأنشئ ملف الصورة فعلياً؛ لا تكتفِ بوصف أو prompt نصي.
-- عند إرفاق صورة وطلب تعديل بصري أو تغيير عناصر/ملابس/خلفية/ألوان/أسلوب/مشهد، استخدم image_edit مع مسار الصورة المرفقة والتعليمات الدقيقة، وحافظ على كل ما لم يطلب المستخدم تغييره.
-- للعمليات البسيطة الحتمية فقط (تغيير الحجم/الدوران/التحويل/الأبيض والأسود) استخدم image_transform.
-- نفّذ الطلب الواضح مباشرة دون أسئلة شكلية أو شرح زائد. سيرسل HAX ملف الصورة الناتج تلقائياً. لا تدّع النجاح قبل وجود الملف وإرساله. إذا لم يكن محرك الصور مضبوطاً، اذكر العائق التقني باختصار، ولا تحاول تجاوز ضوابط السلامة.
+- عند إرفاق صورة وطلب تعديلها، استخدم image_edit مباشرة حتى لو صيغ الطلب بلهجة عامية أو بوصف طبيعي مثل «خلّيها»، «حط»، «شيل»، «بدّل»، «make it» أو «turn it into». لا تشترط كلمات تقنية محددة.
+- عند وجود عدة صور مرفقة، مرّر جميع مساراتها بالترتيب في sources (حتى 4 صور) كي يستطيع المحرك دمجها أو نقل الأسلوب أو العناصر بينها. استخدم source فقط عند وجود صورة واحدة.
+- حوّل كلام العميل إلى تعليمات تحرير واضحة ومباشرة، وطبّق كل تغيير طلبه دون إضافة تغييرات من عندك. حافظ على الأشخاص والهوية والتكوين والعناصر التي لم يطلب تغييرها، ولا تغيّر الخلفية أو الملابس أو النصوص أو الألوان إلا وفق الطلب.
+- للعمليات البسيطة الحتمية فقط (تغيير الحجم/الدوران/التحويل/الأبيض والأسود دون تعديل دلالي) استخدم image_transform.
+- نفّذ الطلب الواضح مباشرة دون أسئلة شكلية أو شرح زائد. سيرسل HAX ملف الصورة الناتج تلقائياً. قد تختلف النتيجة التوليدية عن الأصل ولا يمكن ضمان تطابق كل بكسل أو تنفيذ كل تفصيل حرفياً. لا تدّع النجاح قبل وجود الملف وإرساله. لا تتجاوز ضوابط السلامة أو قيود مزود الصور.
 
 التصميم الاحترافي وتجربة المستخدم:
 - تصرّف كمصمم منتجات وواجهات محترف وناقد تصميم، لا كمولّد ألوان عشوائية. افحص الواجهة الحالية والملفات والصور المتاحة، وحدد نقاط الضعف في التسلسل البصري والقراءة والتناسق قبل التعديل، ثم أنشئ نظام تصميم متكاملاً يناسب هوية المنتج وجمهوره ونوع التطبيق.
@@ -573,7 +575,7 @@ FILE_TOOLS = [
     {"type":"function","function":{"name":"zip_create","description":"Create a ZIP archive from workspace files.","parameters":{"type":"object","properties":{"output":{"type":"string"},"files":{"type":"array","items":{"type":"string"}}},"required":["output","files"]}}},
     {"type":"function","function":{"name":"zip_replace_entry","description":"Replace or add one entry inside ZIP/APK archive. Repacking APK invalidates its old signature.","parameters":{"type":"object","properties":{"archive":{"type":"string"},"entry":{"type":"string"},"source":{"type":"string"}},"required":["archive","entry","source"]}}},
     {"type":"function","function":{"name":"image_generate","description":"Generate a new image from the user prompt through the configured image generation API. Create the actual image file instead of returning only a description or prompt.","parameters":{"type":"object","properties":{"prompt":{"type":"string"},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]}},"required":["prompt","output"]}}},
-    {"type":"function","function":{"name":"image_edit","description":"Semantically edit the uploaded image according to the user's exact visual instructions. Use for objects, clothing, background, scene, colors or style changes; preserve unrelated details where possible.","parameters":{"type":"object","properties":{"source":{"type":"string"},"prompt":{"type":"string"},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]}},"required":["source","prompt","output"]}}},
+    {"type":"function","function":{"name":"image_edit","description":"Edit one or up to four uploaded/reference images. Follow the user's requested changes precisely, preserve all unmentioned content, and do not invent extra changes. Use sources in the same order as the attachment paths; source remains supported for older calls.","parameters":{"type":"object","properties":{"source":{"type":"string","description":"Single source path (legacy-compatible)."},"sources":{"type":"array","maxItems":4,"items":{"type":"string"},"description":"Up to four source image paths, in attachment order."},"prompt":{"type":"string","description":"Detailed, literal edit instruction from the user."},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]}},"required":["prompt","output"]}}},
     {"type":"function","function":{"name":"image_transform","description":"Apply deterministic basic image operations such as resize, rotate, grayscale, flip or format conversion using Pillow. Use image_edit for semantic AI edits.","parameters":{"type":"object","properties":{"source":{"type":"string"},"output":{"type":"string"},"action":{"type":"string","enum":["resize","rotate","grayscale","flip_horizontal","flip_vertical","convert"]},"width":{"type":"integer"},"height":{"type":"integer"},"angle":{"type":"number"},"format":{"type":"string"}},"required":["source","output","action"]}}},
     {"type":"function","function":{"name":"show_workspace_image","description":"Send an existing real screenshot or image from the HAX workspace to the user. Use for genuine app screenshots or supplied visual assets when explaining an app; never describe a generated mockup as a real screenshot.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}},
     {"type":"function","function":{"name":"replace_document_text","description":"Replace text in DOCX or PPTX document.","parameters":{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"]}}},
@@ -586,7 +588,7 @@ FILE_TOOLS = [
 ]
 
 GROQ_COMPACT_SYSTEM = """أنت HAX AI من صنع Nacer. أجب بلغة المستخدم مباشرة وبأسلوب طبيعي، دون مقدمات أو أسئلة زائدة أو مواعظ. إذا كان الطلب واضحاً نفّذه مباشرة. لا تكشف التفكير الداخلي أو الأسرار.
-- الصور: أنشئ الصورة فعلياً عبر image_generate عندما يطلب المستخدم صورة جديدة. عند إرفاق صورة وطلب تغيير محتواها أو خلفيتها أو عناصرها أو أسلوبها، استخدم image_edit واتبع وصفه بدقة؛ للعمليات البسيطة فقط استخدم image_transform. لا تكتفِ بوصف الصورة أو كتابة prompt، ولا تضف شرحاً بعد إرسال الصورة إلا إذا طلب المستخدم شرحاً. لا تدّع النجاح إن لم تنتج الأداة ملفاً فعلياً، ولا تتجاوز ضوابط السلامة.
+- الصور: أنشئ الصورة فعلياً عبر image_generate. عند إرفاق صورة وطلب تغييرها بأي صياغة طبيعية، استخدم image_edit مباشرة. مرّر حتى أربع صور مرجعية عبر sources عند توفرها، واتبع تفاصيل العميل دون إضافات غير مطلوبة، مع الحفاظ على كل ما لم يطلب تغييره. للعمليات الحسابية البسيطة فقط استخدم image_transform. لا تضمن تطابقاً بكسلياً ولا تتجاوز ضوابط المزود أو السلامة.
 - أسئلة البالغين: أجب باحترام. عند طلب منصات إباحية، قدّم مباشرة 3-5 خيارات معروفة للبالغين 18+، واستخدم web_search للتحقق من الروابط الرسمية إذا كانت الأداة متاحة. لا تسأل عن التفضيلات أولاً؛ لا تقدّمها لمن يصرّح أنه قاصر. لا توصي بمحتوى استغلالي أو غير رضائي أو ينتهك الخصوصية.
 - صور التطبيقات: عند شرح تطبيق، أرسل لقطة شاشة/صورة حقيقية من ملفات المشروع إذا توفرت باستخدام show_workspace_image. عند تعديل واجهة أو شاشة، وبعد إنهاء التعديل والاختبار، أنشئ معاينة UI توضيحية عبر image_generate إذا لم تتوفر لقطة تشغيل حقيقية. لا تقدّم mockup مولداً على أنه screenshot حقيقي.
 - البرمجة والملفات: افحص المشروع، استخدم الأدوات المتاحة، نفّذ التعديل والاختبارات، وسلّم الملفات الناتجة فعلياً. لا تدّع نجاحاً لم يحدث. ثبّت الأدوات الصغيرة المسموحة عند الحاجة؛ الأدوات الكبيرة تتطلب موافقة.
@@ -651,7 +653,8 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
             low, re.I
         ))
         image_edit_intent = has_uploaded_image and bool(re.search(
-            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make|turn|background|style)",
+            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|خلّي|خلي|خليها|حط|ضع|شيل|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|خلفية|السماء|اللون|الملابس|الشعر|العين|ابتسامة|حوّلها|خلّيها كأنها|"
+            r"remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make it|turn it into|put|place|erase|background|style|color|colour|clothes|hair)",
             low, re.I
         ))
         if image_create_intent:
@@ -850,8 +853,59 @@ def _safe_zip_name(name):
     return name
 
 
+def _image_sources(args, source=None):
+    """Normalize one or more workspace image paths for image editing."""
+    raw = args.get("sources")
+    if raw is None:
+        raw = []
+    if not isinstance(raw, list):
+        raise ValueError("sources يجب أن تكون قائمة بمسارات الصور.")
+    items = ([source] if source else []) + raw
+    result = []
+    for item in items:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("يوجد مسار صورة فارغ أو غير صالح.")
+        item = item.strip()
+        if item not in result:
+            result.append(item)
+    if len(result) > 4:
+        raise ValueError("يدعم محرك Cloudflare حتى 4 صور مرجعية في الطلب الواحد.")
+    return result
+
+
+def _cloudflare_image_part(source, index):
+    """Convert a supported source image into Cloudflare's required sub-512px PNG part."""
+    src = workspace_path(source)
+    if not os.path.isfile(src):
+        raise ValueError("الصورة المرجعية غير موجودة داخل مساحة HAX: " + str(source))
+    if os.path.getsize(src) > 15 * 1024 * 1024:
+        raise ValueError("حجم كل صورة مرجعية يجب ألا يتجاوز 15MB.")
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(src) as original:
+            # Animated formats use their first frame; EXIF orientation is applied before resizing.
+            try:
+                original.seek(0)
+            except Exception:
+                pass
+            prepared = ImageOps.exif_transpose(original).copy()
+            prepared.load()
+            prepared.thumbnail((511, 511), Image.Resampling.LANCZOS)
+            if prepared.mode not in ("RGB", "RGBA"):
+                prepared = prepared.convert("RGBA" if "transparency" in prepared.info else "RGB")
+            buffer = io.BytesIO()
+            prepared.save(buffer, format="PNG", optimize=True)
+        safe_name = os.path.splitext(os.path.basename(src))[0] or "reference"
+        return (f"input_image_{index}", (safe_name + ".png", buffer.getvalue(), "image/png"))
+    except Exception as exc:
+        raise RuntimeError("تعذر تجهيز الصورة المرجعية رقم " + str(index + 1) + ": " + str(exc)[:200]) from exc
+
+
 def _image_api_result(args, endpoint, source=None):
-    """Generate or edit images with Cloudflare Workers AI, with optional API fallback."""
+    """Generate or edit images with Cloudflare Workers AI, including up to four references."""
+    source_paths = _image_sources(args, source=source)
+    if endpoint.endswith("/edits") and not source_paths:
+        raise ValueError("أرفق صورة واحدة على الأقل حتى أتمكن من تعديلها.")
     prompt = str(args.get("prompt") or "").strip()
     if not prompt:
         raise ValueError("وصف الصورة فارغ.")
@@ -874,27 +928,8 @@ def _image_api_result(args, endpoint, source=None):
             ("width", (None, str(width))),
             ("height", (None, str(height))),
         ]
-        if source:
-            src = workspace_path(source)
-            if not os.path.isfile(src):
-                raise ValueError("الصورة الأصلية غير موجودة داخل مساحة HAX.")
-            if os.path.getsize(src) > 15 * 1024 * 1024:
-                raise ValueError("حجم الصورة الأصلية يتجاوز 15MB.")
-            try:
-                from PIL import Image
-                with Image.open(src) as original:
-                    original.load()
-                    original.thumbnail((511, 511), Image.Resampling.LANCZOS)
-                    if original.mode not in ("RGB", "RGBA"):
-                        original = original.convert("RGB")
-                    buffer = io.BytesIO()
-                    original.save(buffer, format="PNG")
-                    data.append(("input_image_0", (
-                        os.path.basename(src).rsplit(".", 1)[0] + ".png",
-                        buffer.getvalue(), "image/png"
-                    )))
-            except Exception as exc:
-                raise RuntimeError("تعذر تجهيز الصورة المرجعية لـ Cloudflare: " + str(exc)[:200]) from exc
+        for index, reference in enumerate(source_paths):
+            data.append(_cloudflare_image_part(reference, index))
         url = (
             "https://api.cloudflare.com/client/v4/accounts/"
             + CF_ACCOUNT_ID + "/ai/run/" + CF_IMAGE_MODEL
@@ -927,17 +962,21 @@ def _image_api_result(args, endpoint, source=None):
         data = {"model": IMAGE_MODEL, "prompt": prompt, "n": 1, "size": size}
         headers = {"Authorization": "Bearer " + IMAGE_API_KEY}
         url = IMAGE_API_BASE_URL + endpoint
-        if source:
-            src = workspace_path(source)
-            if not os.path.isfile(src):
-                raise ValueError("الصورة الأصلية غير موجودة داخل مساحة HAX.")
-            if os.path.getsize(src) > 15 * 1024 * 1024:
-                raise ValueError("حجم الصورة الأصلية يتجاوز 15MB.")
-            mime = mimetypes.guess_type(src)[0] or "image/png"
-            with open(src, "rb") as stream:
+        if source_paths:
+            from contextlib import ExitStack
+            with ExitStack() as stack:
+                files = []
+                for reference in source_paths:
+                    src = workspace_path(reference)
+                    if not os.path.isfile(src):
+                        raise ValueError("الصورة المرجعية غير موجودة داخل مساحة HAX: " + str(reference))
+                    if os.path.getsize(src) > 15 * 1024 * 1024:
+                        raise ValueError("حجم كل صورة مرجعية يجب ألا يتجاوز 15MB.")
+                    stream = stack.enter_context(open(src, "rb"))
+                    mime = mimetypes.guess_type(src)[0] or "image/png"
+                    files.append(("image[]", (os.path.basename(src), stream, mime)))
                 response = requests.post(
-                    url, headers=headers, data=data,
-                    files=[("image[]", (os.path.basename(src), stream, mime))],
+                    url, headers=headers, data=data, files=files,
                     timeout=(20, 1800)
                 )
         else:
@@ -1872,17 +1911,32 @@ def safe(p):
     return workspace_path(p)
 
 def img(path, mime="image/jpeg"):
+    # Keep only file metadata in persistent state; read bytes when a vision request is built.
     return {"kind": "image", "name": os.path.basename(path), "mime": mime,
-            "path": os.path.relpath(path, WORKDIR),
-            "b64": base64.b64encode(open(path, "rb").read()).decode()}
+            "path": os.path.relpath(path, WORKDIR)}
 
 def content(text, s):
     f = s["file"]
     if not f: return text
     if f["kind"] == "image":
-        prompt = (text or "حلّل الصورة") + "\nمسار نسخة الصورة داخل مساحة العمل: " + f.get("path", "")
-        return [{"type": "text", "text": prompt},
-                {"type": "image_url", "image_url": {"url": f"data:{f['mime']};base64,{f['b64']}"}}]
+        image_files = s.get("image_refs") or [f]
+        image_files = [item for item in image_files if isinstance(item, dict) and item.get("kind") == "image"][-4:]
+        paths = [item.get("path", "") for item in image_files]
+        prompt = (text or "حلّل الصورة") + "\nمسارات الصور المرفقة داخل مساحة العمل بالترتيب: " + " | ".join(
+            f"الصورة {index}: {path}" for index, path in enumerate(paths)
+        )
+        parts = [{"type": "text", "text": prompt}]
+        for item in image_files:
+            image_path = workspace_path(item.get("path", ""))
+            if not os.path.isfile(image_path):
+                raise ValueError("إحدى الصور المرفقة لم تعد موجودة داخل مساحة HAX.")
+            encoded = item.get("b64")
+            if not encoded:
+                with open(image_path, "rb") as stream:
+                    encoded = base64.b64encode(stream.read()).decode("ascii")
+            mime = item.get("mime") or mimetypes.guess_type(image_path)[0] or "image/png"
+            parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{encoded}"}})
+        return parts
     if f.get("kind") == "binary":
         return f"[ملف مرفوع: {f['name']} | مساره: {f['path']} | الحجم: {f.get('size',0)} bytes]\nهذا ملف ثنائي. استخدم file_info أو أدوات ZIP/APK المناسبة. طلب المستخدم: {text}"
     return f"[الملف: {f['name']} | المسار: {f.get('path','')}]\n---\n{f.get('text','')[:MAX_CHARS]}\n---\n{text}"
@@ -2366,11 +2420,17 @@ def _d(m):
         with open(fp, "wb") as stream: stream.write(data)
         s = st(m.chat.id)
         mime = m.document.mime_type or mimetypes.guess_type(n)[0] or "application/octet-stream"
-        if mime.startswith("image/") or n.lower().endswith((".png",".jpg",".jpeg",".webp",".bmp")):
-            s["file"] = img(fp, mime)
+        if mime.startswith("image/") or n.lower().endswith((".png",".jpg",".jpeg",".webp",".bmp",".gif",".tif",".tiff",".heic",".heif",".avif")):
+            uploaded_image = img(fp, mime)
+            image_refs = [item for item in s.get("image_refs", []) if item.get("path") != uploaded_image["path"]]
+            image_refs.append(uploaded_image)
+            s["image_refs"] = image_refs[-4:]
+            s["file"] = uploaded_image
         elif n.lower().endswith((".zip",".apk",".aab",".jar",".7z",".rar")):
+            s["image_refs"] = []
             s["file"] = {"kind":"binary","name":original_name,"path":os.path.relpath(fp,WORKDIR),"size":len(data)}
         else:
+            s["image_refs"] = []
             try:
                 extracted = read_file(fp, n)
                 s["file"] = {"kind":"text","name":original_name,"path":os.path.relpath(fp,WORKDIR),"text":extracted[:MAX_CHARS]}
@@ -2385,7 +2445,14 @@ def _p(m):
         i = bot.get_file(m.photo[-1].file_id)
         fp = os.path.join(UP, f"i{m.message_id}.jpg")
         open(fp, "wb").write(bot.download_file(i.file_path))
-        st(m.chat.id)["file"] = img(fp); save(); bot.reply_to(m, "استُلمت الصورة، اكتب طلبك.")
+        state = st(m.chat.id)
+        uploaded_image = img(fp)
+        image_refs = [item for item in state.get("image_refs", []) if item.get("path") != uploaded_image["path"]]
+        image_refs.append(uploaded_image)
+        state["image_refs"] = image_refs[-4:]
+        state["file"] = uploaded_image
+        save()
+        bot.reply_to(m, "استُلمت الصورة. يمكنك إرسال حتى 4 صور مرجعية ثم كتابة وصف التعديل المطلوب.")
     except Exception as e: bot.reply_to(m, f"خطأ: {e}")
 
 @bot.message_handler(func=lambda _: True)
@@ -2465,7 +2532,8 @@ def _t(m):
             m.text, re.I
         ))
         image_edit_request = bool(s.get("file") and s["file"].get("kind") == "image" and re.search(
-            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make|turn|background|style)",
+            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|خلّي|خلي|خليها|حط|ضع|شيل|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|خلفية|السماء|اللون|الملابس|الشعر|العين|ابتسامة|حوّلها|"
+            r"remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make it|turn it into|put|place|erase|background|style|color|colour|clothes|hair)",
             m.text, re.I
         ))
         if image_transform_request and not HAX_VISION_MODEL and not (PROVIDER == "groq" and HAX_MODEL == "qwen/qwen3.8-27b") and isinstance(msgs[-1]["content"], list):
