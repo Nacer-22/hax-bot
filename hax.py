@@ -839,10 +839,10 @@ def _image_api_result(args, endpoint, source=None):
             response = requests.post(
                 url, headers=headers, data=data,
                 files=[("image[]", (os.path.basename(src), stream, mime))],
-                timeout=(20, 300)
+                timeout=(20, 1800)
             )
     else:
-        response = requests.post(url, headers=headers, json=data, timeout=(20, 300))
+        response = requests.post(url, headers=headers, json=data, timeout=(20, 1800))
     if not response.ok:
         detail = re.sub(r"\\s+", " ", response.text or "")[:600]
         raise RuntimeError(
@@ -1724,6 +1724,9 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
                     image_output = args.get("output")
                     if image_output:
                         image_path = workspace_path(image_output)
+                        if not os.path.isfile(image_path) and not os.path.splitext(image_path)[1]:
+                            if os.path.isfile(image_path + ".png"):
+                                image_path += ".png"
                         if os.path.isfile(image_path):
                             output_images.append(image_path)
             except InterruptedError:
