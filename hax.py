@@ -653,8 +653,8 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
             low, re.I
         ))
         image_edit_intent = has_uploaded_image and bool(re.search(
-            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|خلّي|خلي|خليها|حط|ضع|شيل|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|خلفية|السماء|اللون|الملابس|الشعر|العين|ابتسامة|حوّلها|خلّيها كأنها|"
-            r"remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make it|turn it into|put|place|erase|background|style|color|colour|clothes|hair)",
+            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|خلّي|خلي|خليها|حط|ضع|شيل|امسح|امحي|اكتب|أكتب|ادمج|دمج|ركّب|ركب|لوّن|لون|صبغ|كبّر|كبر|صغّر|صغر|وسع|وسّع|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|خلفية|السماء|اللون|الملابس|الشعر|العين|ابتسامة|حوّلها|خلّيها كأنها|"
+            r"remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make it|make the|turn it into|put|place|erase|write|insert|combine|merge|blend|recolor|colorize|brighten|darken|sharpen|background|style|color|colour|clothes|hair)",
             low, re.I
         ))
         if image_create_intent:
@@ -2533,8 +2533,8 @@ def _t(m):
             m.text, re.I
         ))
         image_edit_request = bool(s.get("file") and s["file"].get("kind") == "image" and re.search(
-            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|خلّي|خلي|خليها|حط|ضع|شيل|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|خلفية|السماء|اللون|الملابس|الشعر|العين|ابتسامة|حوّلها|"
-            r"remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make it|turn it into|put|place|erase|background|style|color|colour|clothes|hair)",
+            r"(عدّل|عدل|تعديل|غيّر|غير|تغيير|حوّل|حول|تحويل|استبدل|استبدال|أزل|ازل|إزالة|احذف|حذف|تحذف|يحذف|أضف|اضف|إضافة|اجعل|خلّي|خلي|خليها|حط|ضع|شيل|امسح|امحي|اكتب|أكتب|ادمج|دمج|ركّب|ركب|لوّن|لون|صبغ|كبّر|كبر|صغّر|صغر|وسع|وسّع|بدّل|بدل|حسّن|حسن|تحسين|رتّب|رتب|قص|أعد تصميم|اعد تصميم|خلفية|السماء|اللون|الملابس|الشعر|العين|ابتسامة|حوّلها|"
+            r"remove|replace|add|change|edit|modify|transform|enhance|retouch|upscale|make it|make the|turn it into|put|place|erase|write|insert|combine|merge|blend|recolor|colorize|brighten|darken|sharpen|background|style|color|colour|clothes|hair)",
             m.text, re.I
         ))
         if image_transform_request and not HAX_VISION_MODEL and not (PROVIDER == "groq" and HAX_MODEL == "qwen/qwen3.8-27b") and isinstance(msgs[-1]["content"], list):
