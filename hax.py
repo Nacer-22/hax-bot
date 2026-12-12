@@ -26,8 +26,9 @@ CF_ACCOUNT_ID = (os.getenv("CF_ACCOUNT_ID") or "").strip()
 CF_API_TOKEN = (os.getenv("CF_API_TOKEN") or "").strip()
 CF_IMAGE_MODEL = (os.getenv("CF_IMAGE_MODEL") or "@cf/black-forest-labs/flux-2-klein-4b").strip()
 REPLICATE_API_TOKEN = (os.getenv("REPLICATE_API_TOKEN") or "").strip()
-REPLICATE_IMAGE_MODEL = (os.getenv("REPLICATE_IMAGE_MODEL") or "black-forest-labs/flux-kontext-pro").strip()
-REPLICATE_TEXT_IMAGE_MODEL = (os.getenv("REPLICATE_TEXT_IMAGE_MODEL") or "black-forest-labs/flux-2-pro").strip()
+# One Replicate model handles both text-to-image and reference-image editing.
+REPLICATE_IMAGE_MODEL = (os.getenv("REPLICATE_IMAGE_MODEL") or "black-forest-labs/flux-2-pro").strip()
+REPLICATE_TEXT_IMAGE_MODEL = REPLICATE_IMAGE_MODEL
 # Optional OpenAI-compatible fallback.
 IMAGE_API_BASE_URL = (os.getenv("IMAGE_API_BASE_URL") or "").strip().rstrip("/")
 IMAGE_API_KEY = (os.getenv("IMAGE_API_KEY") or "").strip()
@@ -1269,15 +1270,52 @@ def _request_cloudflare_image(prompt, width, height, source_paths, guidance=None
             raise RuntimeError("تعذر الاتصال بمحرك Cloudflare للصور: " + str(exc)[:250]) from exc
     raise RuntimeError("تعذر تنفيذ طلب الصورة عبر Cloudflare بعد إعادة المحاولة.")
 
-def _request_replicate_flux2(prompt, aspect_ratio="1:1", resolution="1 MP"):
-    """Generate a new image from text with FLUX.2 Pro through Replicate."""
+def _request_replicate_flux2(prompt, source_paths=None, aspect_ratio=None, resolution=None):
+    """Generate or edit images with FLUX.2 Pro through Replicate."""
     if not REPLICATE_API_TOKEN:
         raise RuntimeError("REPLICATE_API_TOKEN غير مضبوط.")
+    source_paths = list(source_paths or [])
+    if len(source_paths) > 8:
+        raise ValueError("FLUX.2 Pro يقبل حتى 8 صور مرجعية.")
+    input_images = []
+    if source_paths:
+        try:
+            from PIL import Image, ImageOps
+            for source_path in source_paths:
+                source = workspace_path(source_path)
+                if not os.path.isfile(source):
+                    raise ValueError("الصورة المرجعية غير موجودة: " + str(source_path))
+                if os.path.getsize(source) > 15 * 1024 * 1024:
+                    raise ValueError("حجم إحدى الصور المرجعية يتجاوز 15MB.")
+                with Image.open(source) as original:
+                    try:
+                        original.seek(0)
+                    except Exception:
+                        pass
+                    prepared = ImageOps.exif_transpose(original).convert("RGB")
+                    prepared.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+                    buffer = io.BytesIO()
+                    quality = 88
+                    prepared.save(buffer, format="JPEG", quality=quality, optimize=True)
+                    while buffer.tell() > 900 * 1024 and quality > 55:
+                        buffer = io.BytesIO()
+                        quality -= 7
+                        prepared.save(buffer, format="JPEG", quality=quality, optimize=True)
+                    if buffer.tell() > 1024 * 1024:
+                        prepared.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+                        buffer = io.BytesIO()
+                        prepared.save(buffer, format="JPEG", quality=65, optimize=True)
+                input_images.append(
+                    "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+                )
+        except Exception as exc:
+            raise RuntimeError("تعذر تجهيز الصور المرجعية لـ Replicate: " + str(exc)[:250]) from exc
+
     input_data = {
         "prompt": prompt,
-        "resolution": resolution,
-        "aspect_ratio": aspect_ratio,
-        "input_images": [],
+        "resolution": resolution or ("match_input_image" if input_images else "1 MP"),
+        "aspect_ratio": aspect_ratio or ("match_input_image" if input_images else "1:1"),
+        "input_images": input_images,
         "output_format": "webp",
         "output_quality": 90,
         "safety_tolerance": 2,
@@ -1287,7 +1325,7 @@ def _request_replicate_flux2(prompt, aspect_ratio="1:1", resolution="1 MP"):
         "Content-Type": "application/json",
         "Prefer": "wait=60",
     }
-    endpoint = "https://api.replicate.com/v1/models/" + REPLICATE_TEXT_IMAGE_MODEL + "/predictions"
+    endpoint = "https://api.replicate.com/v1/models/" + REPLICATE_IMAGE_MODEL + "/predictions"
     try:
         response = requests.post(endpoint, headers=headers, json={"input": input_data},
                                  timeout=(20, 100))
@@ -1327,7 +1365,6 @@ def _request_replicate_flux2(prompt, aspect_ratio="1:1", resolution="1 MP"):
         return image_response.content
     except requests.RequestException as exc:
         raise RuntimeError("تعذر الاتصال بـ Replicate FLUX.2 Pro: " + str(exc)[:250]) from exc
-
 
 def _request_replicate_kontext(prompt, source_path):
     """Edit one reference image with FLUX.1 Kontext Pro through Replicate."""
@@ -1576,11 +1613,9 @@ def _image_api_result(args, endpoint, source=None, compose=False):
     local_ready = bool(IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL)
     cloudflare_ready = bool(CF_ACCOUNT_ID and CF_API_TOKEN)
     providers = ["local", "cloudflare"] if HAX_IMAGE_PROVIDER != "cloudflare" else ["cloudflare", "local"]
-    # FLUX.2 Pro handles text-to-image; FLUX Kontext Pro handles single-image edits.
-    if REPLICATE_API_TOKEN and not is_edit and not source_paths:
+    # FLUX.2 Pro is the primary Replicate engine for both generation and reference-image edits.
+    if REPLICATE_API_TOKEN:
         providers.insert(0, "replicate_flux2")
-    if REPLICATE_API_TOKEN and is_edit and len(source_paths) == 1:
-        providers.insert(0, "replicate")
     # The bundled local InstructPix2Pix API consumes only the first reference; never drop others.
     if len(source_paths) > 1 and is_edit:
         providers = [provider for provider in providers if provider != "local"]
@@ -1593,7 +1628,7 @@ def _image_api_result(args, endpoint, source=None, compose=False):
             continue
         try:
             if provider == "replicate_flux2":
-                binary = _request_replicate_flux2(prompt)
+                binary = _request_replicate_flux2(prompt, source_paths=source_paths)
             elif provider == "replicate":
                 binary = _request_replicate_kontext(prompt, source_paths[0])
             elif provider == "local":
@@ -1606,7 +1641,7 @@ def _image_api_result(args, endpoint, source=None, compose=False):
             if binary:
                 break
         except Exception as exc:
-            error_item = {"local": "HAX", "cloudflare": "Cloudflare", "replicate": "Replicate FLUX.1 Kontext Pro", "replicate_flux2": "Replicate FLUX.2 Pro"}.get(provider, provider) + ": " + str(exc)[:350]
+            error_item = {"local": "HAX", "cloudflare": "Cloudflare", "replicate": "Replicate legacy Kontext", "replicate_flux2": "Replicate FLUX.2 Pro"}.get(provider, provider) + ": " + str(exc)[:350]
             errors.append(error_item)
             print("[image] " + error_item, flush=True)
     if not binary:
@@ -3183,7 +3218,7 @@ def _engine(m):
         "إدارة المحادثات: HAX\nتنسيق الأدوات والمهام: HAX\n"
         f"محرك النص الحالي: {HAX_MODEL}\n"
         f"محرك الرؤية: {HAX_VISION_MODEL or ('مدمج مع Qwen 3.8' if PROVIDER == 'groq' and HAX_MODEL == 'qwen/qwen3.8-27b' else 'غير مضبوط')}\n"
-        f"محرك الصور: {((REPLICATE_TEXT_IMAGE_MODEL + ' للتوليد النصي + ' + REPLICATE_IMAGE_MODEL + ' للتحرير (Replicate)') if REPLICATE_API_TOKEN else ((IMAGE_MODEL + ' (HAX أولاً)') if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else (('Cloudflare Workers AI / ' + CF_IMAGE_MODEL) if CF_ACCOUNT_ID and CF_API_TOKEN else 'غير مضبوط')))}\n"
+        f"محرك الصور: {((REPLICATE_IMAGE_MODEL + ' للتوليد والتعديل (Replicate)') if REPLICATE_API_TOKEN else ((IMAGE_MODEL + ' (HAX أولاً)') if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else (('Cloudflare Workers AI / ' + CF_IMAGE_MODEL) if CF_ACCOUNT_ID and CF_API_TOKEN else 'غير مضبوط')))}\n"
         f"مزود الاستدلال: {PROVIDER}\n"
         f"أمثلة التدريب المحلية: {hax_training_count()}"
     )
