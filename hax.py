@@ -310,11 +310,17 @@ def st(cid):
         item["search_mode"] = "auto"
     return item
 
+def ensure_chat_idle(chat_id):
+    with ACTIVE_TASKS_LOCK:
+        if chat_id in ACTIVE_TASKS:
+            raise RuntimeError("هناك مهمة قيد التنفيذ. أوقفها أولاً قبل تبديل الدردشة أو إنشاء محادثة جديدة.")
+
 def _new_conversation_id(chat_id):
     raw = str(chat_id) + ":" + str(time.time_ns()) + ":" + str(threading.get_ident())
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:10]
 
 def new_conversation(chat_id, title=None):
+    ensure_chat_idle(chat_id)
     item = st(chat_id)
     conversation_id = _new_conversation_id(chat_id)
     session = {
@@ -336,6 +342,7 @@ def new_conversation(chat_id, title=None):
     return session
 
 def open_conversation(chat_id, conversation_id):
+    ensure_chat_idle(chat_id)
     item = st(chat_id)
     session = next(
         (entry for entry in item.get("conversations", [])
@@ -959,7 +966,11 @@ def _compact_groq_payload(payload, aggressive=False):
         marker = "\n\nتفضيل البحث الحالي:"
         if marker in original_system:
             preference = original_system[original_system.index(marker):]
-        system["content"] = GROQ_COMPACT_SYSTEM + preference
+        project_marker = "\n\nسياق المشروع النشط في HAX:"
+        project_context = ""
+        if project_marker in original_system:
+            project_context = original_system[original_system.index(project_marker):]
+        system["content"] = GROQ_COMPACT_SYSTEM + preference + project_context
         compact_messages.append(system)
     compact_messages.extend(compact_history)
     compact_messages.extend(compact_flow)
@@ -2363,7 +2374,6 @@ def _h(m):
         "/model اسم — تغيير النموذج\n/ls — ملفات العمل\n/get مسار — استلام ملف\n"
         "/save مسار — حفظ آخر كود كملف\n/cmd أمر — تنفيذ أمر\n"
         "/file — الملف المفتوح | /close | /reset\n"
-        "الدردشات: /newchat و/chats و/renamechat. المشاريع: /project create اسم و/projects و/project status.\n"
         "/tools — فحص الأدوات | /install_tools — تثبيت أدوات Android\n\n"
         "يدعم المستندات والصور وملفات ZIP/APK وفق الأدوات المتاحة.",
         reply_markup=main_keyboard()
@@ -2384,26 +2394,31 @@ def _search(m):
     )
 
 def image_engine_status_text(check_connection=False):
-    if CF_ACCOUNT_ID and CF_API_TOKEN:
+    local_ready = bool(IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL)
+    cloudflare_ready = bool(CF_ACCOUNT_ID and CF_API_TOKEN)
+    if local_ready:
+        status = (
+            "🎨 محرك HAX الخاص بك هو المحرك الأساسي.\n"
+            f"النموذج: {IMAGE_MODEL}\n"
+            + ("الاحتياطي: Cloudflare Workers AI / " + CF_IMAGE_MODEL if cloudflare_ready else "لا يوجد محرك احتياطي مضبوط.")
+        )
+    elif cloudflare_ready:
         status = (
             "🎨 محرك الصور: Cloudflare Workers AI متصل بالإعدادات.\n"
             f"النموذج: {CF_IMAGE_MODEL}\n"
-            "المصدر: Cloudflare Workers AI — الحصة المجانية اليومية المشتركة."
+            "اربط IMAGE_API_* لإعطاء الأولوية لمحرك HAX الخاص بك."
         )
-        if not check_connection:
-            return status
-        return status + "\nالحالة: بيانات الاتصال موجودة؛ سيجري التحقق الفعلي عند أول طلب صورة."
-    if not (IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL):
+    else:
         return (
-            "🎨 محرك الصور المحلي: غير مربوط بعد.\n"
-            "يمكن تشغيل Stable Diffusion وInstructPix2Pix على VPS الخاص بك دون مفتاح API مدفوع.\n"
-            "راجع IMAGE_ENGINE_SETUP.md في مستودع HAX ثم اربط عنوان النفق بمتغيرات IMAGE_API_*."
+            "🎨 لا يوجد محرك صور مربوط حالياً.\n"
+            "لربط محرك HAX الخاص بك استخدم IMAGE_API_BASE_URL وIMAGE_API_KEY وIMAGE_MODEL.\n"
+            "يمكنك إبقاء CF_ACCOUNT_ID وCF_API_TOKEN كاحتياطي."
         )
-    status = (
-        "🎨 محرك الصور: محرك HAX المربوط وله الأولوية.\n"
-        f"النموذج: {IMAGE_MODEL}\n"
-        "المصدر: IMAGE_API_*؛ يجربه HAX أولاً ثم يستخدم Cloudflare كاحتياطي عند ضبطه."
-    )
+    if not check_connection:
+        return status
+    if not local_ready:
+        return status + "\nالحالة: إعدادات Cloudflare موجودة؛ سيجري اختبار الطلب الفعلي عند إنشاء أو تعديل صورة."
+
     if not check_connection:
         return status
     base = IMAGE_API_BASE_URL.rstrip("/")
@@ -2464,9 +2479,12 @@ def _hax_callbacks(call):
         bot.answer_callback_query(call.id)
         return
     if call.data == "hax:chat:new":
-        new_conversation(chat_id)
-        bot.answer_callback_query(call.id, "بدأت دردشة جديدة.")
-        bot.send_message(chat_id, "✅ بدأت دردشة جديدة مستقلة. الدردشات القديمة ما زالت محفوظة.", reply_markup=main_keyboard())
+        try:
+            new_conversation(chat_id)
+            bot.answer_callback_query(call.id, "بدأت دردشة جديدة.")
+            bot.send_message(chat_id, "✅ بدأت دردشة جديدة مستقلة. الدردشات القديمة ما زالت محفوظة.", reply_markup=main_keyboard())
+        except Exception as exc:
+            bot.answer_callback_query(call.id, str(exc)[:180], show_alert=True)
         return
     if call.data == "hax:project:new":
         item = st(chat_id)
@@ -2640,6 +2658,11 @@ def _chats(m):
     )
 
 def _begin_project_creation(m):
+    try:
+        ensure_chat_idle(m.chat.id)
+    except Exception as exc:
+        bot.reply_to(m, str(exc))
+        return
     item = st(m.chat.id)
     item["pending_action"] = "create_project"
     save()
@@ -2661,13 +2684,16 @@ def _projects(m):
 @bot.message_handler(commands=['newchat'])
 def _newchat_command(m):
     title = m.text.partition(" ")[2].strip()[:60]
-    session = new_conversation(m.chat.id, title or None)
-    bot.reply_to(
-        m,
-        "✅ بدأت دردشة مستقلة: " + str(session.get("title")) + "\n"
-        + "تظل الدردشات السابقة محفوظة عبر /chats.",
-        reply_markup=main_keyboard()
-    )
+    try:
+        session = new_conversation(m.chat.id, title or None)
+        bot.reply_to(
+            m,
+            "✅ بدأت دردشة مستقلة: " + str(session.get("title")) + "\n"
+            + "تظل الدردشات السابقة محفوظة عبر /chats.",
+            reply_markup=main_keyboard()
+        )
+    except Exception as exc:
+        bot.reply_to(m, str(exc))
 
 @bot.message_handler(commands=['chats'])
 def _chats_command(m):
@@ -2763,6 +2789,11 @@ def _project_command(m):
 
 @bot.message_handler(commands=['reset'])
 def _r(m):
+    try:
+        ensure_chat_idle(m.chat.id)
+    except Exception as exc:
+        bot.reply_to(m, str(exc))
+        return
     state = st(m.chat.id)
     state["hist"] = []
     state["file"] = None
@@ -2829,7 +2860,7 @@ def _engine(m):
         "إدارة المحادثات: HAX\nتنسيق الأدوات والمهام: HAX\n"
         f"محرك النص الحالي: {HAX_MODEL}\n"
         f"محرك الرؤية: {HAX_VISION_MODEL or ('مدمج مع Qwen 3.8' if PROVIDER == 'groq' and HAX_MODEL == 'qwen/qwen3.8-27b' else 'غير مضبوط')}\n"
-        f"محرك الصور: {('Cloudflare Workers AI / ' + CF_IMAGE_MODEL) if CF_ACCOUNT_ID and CF_API_TOKEN else (IMAGE_MODEL if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else 'غير مضبوط')}\n"
+        f"محرك الصور: {(IMAGE_MODEL + ' (HAX أولاً)') if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else (('Cloudflare Workers AI / ' + CF_IMAGE_MODEL) if CF_ACCOUNT_ID and CF_API_TOKEN else 'غير مضبوط')}\n"
         f"مزود الاستدلال: {PROVIDER}\n"
         f"أمثلة التدريب المحلية: {hax_training_count()}"
     )
@@ -2945,12 +2976,15 @@ def _t(m):
         _projects(m)
         return
     if menu_text == "🧹 محادثة جديدة":
-        new_conversation(m.chat.id)
-        bot.send_message(
-            m.chat.id,
-            "✅ بدأت دردشة جديدة مستقلة. بقيت محادثاتك السابقة محفوظة؛ افتحها من «💬 محادثاتي».",
-            reply_markup=main_keyboard()
-        )
+        try:
+            new_conversation(m.chat.id)
+            bot.send_message(
+                m.chat.id,
+                "✅ بدأت دردشة جديدة مستقلة. بقيت محادثاتك السابقة محفوظة؛ افتحها من «💬 محادثاتي».",
+                reply_markup=main_keyboard()
+            )
+        except Exception as exc:
+            bot.reply_to(m, str(exc))
         return
     state_root = st(m.chat.id)
     if state_root.get("pending_action") == "create_project" and menu_text and not menu_text.startswith("/"):
@@ -3039,7 +3073,7 @@ def _t(m):
         if image_transform_request and not HAX_VISION_MODEL and not (PROVIDER == "groq" and HAX_MODEL == "qwen/qwen3.8-27b") and isinstance(msgs[-1]["content"], list):
             msgs[-1]["content"] = msgs[-1]["content"][0]["text"]
         project_work_request = bool(s.get("project")) and bool(re.search(
-            r"(أنشئ|انشئ|ابن|بناء|طوّر|طور|برمج|نفّذ|نفذ|اكتب|عدّل|عدل|أصلح|اصلح|اختبر|شغّل|شغل|build|create|develop|implement|code|write|fix|test|run|compile|deploy|project)",
+            r"(أنشئ|انشئ|ابن|ابني|بناء|طوّر|طور|برمج|نفّذ|نفذ|اكتب|عدّل|عدل|أصلح|اصلح|اختبر|شغّل|شغل|موقع|تطبيق|متجر|لعبة|برنامج|واجهة|صفحة|بنية|ملفات|build|create|develop|implement|code|write|fix|test|run|compile|deploy|project|website|web app|android|frontend|backend|api|dashboard)",
             m.text, re.I
         ))
         file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool)|بناء.{0,30}مشروع|مشروع.{0,30}(تطبيق|موقع|أداة)|build.{0,30}project|project.{0,30}(app|website))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary") or image_transform_request or image_generation_request or image_edit_request or project_work_request
