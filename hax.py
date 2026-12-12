@@ -2452,7 +2452,7 @@ def _settings(m):
         m.chat.id,
         "⚙️ إعدادات HAX AI\n\n"
         f"الاستدلال: {reasoning_label(mode)}\nالبحث: {search_mode_label(search_mode)}\n"
-        + "الصور: " + ("Cloudflare Workers AI مجاني محدود يومياً" if CF_ACCOUNT_ID and CF_API_TOKEN else ("محرك ذاتي الاستضافة مهيأ" if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else "محرك الصور غير مربوط")) + "\n\n"
+        + "الصور: " + ("محرك HAX الأساسي مع Cloudflare احتياطياً" if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL and CF_ACCOUNT_ID and CF_API_TOKEN else ("محرك HAX الخاص بك" if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else ("Cloudflare Workers AI" if CF_ACCOUNT_ID and CF_API_TOKEN else "محرك الصور غير مربوط"))) + "\n\n"
         "استخدم /think لتغيير الاستدلال أو /search للبحث أو /image_engine لمحرك الصور.",
         reply_markup=main_keyboard()
     )
