@@ -325,6 +325,9 @@ jobs:
           file_tools = tools([{"role": "user", "content": "عدّل ملف APK"}], require_tool=True)
           file_names = {x["function"]["name"] for x in file_tools}
           assert {"read_workspace_file", "write_workspace_file", "zip_list", "run_workspace_tool"} <= file_names
+          project_build = tools([{"role": "user", "content": "ابن موقع متكامل"}], require_tool=True)
+          project_build_names = {x["function"]["name"] for x in project_build}
+          assert {"run_workspace_tool", "system_tool_status", "request_resource_install", "install_python_package"} <= project_build_names, "project builds must receive build and dependency tools"
           image_create = tools([{"role": "user", "content": "أنشئ صورة تنين أحمر"}], require_tool=True)
           image_create_names = {x["function"]["name"] for x in image_create}
           assert "image_generate" in image_create_names, "image creation must attach the generation tool"
