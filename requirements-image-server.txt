@@ -1,6 +1,5 @@
 # Install PyTorch CPU build first from https://pytorch.org/get-started/locally/
-torch
-torchvision
+# Install the CPU-only torch and torchvision wheels separately first.
 diffusers>=0.35
 transformers
 accelerate
