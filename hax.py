@@ -3510,54 +3510,34 @@ def _background_tool_install():
 
 threading.Thread(target=_background_tool_install, name="hax-tool-installer", daemon=True).start()
 # ==========================================
-# NSFW FLUX 2 PRO ENGINE
+# NSFW FLUX 2 PRO ENGINE - HAX AI INTEGRATION
 # ==========================================
 import replicate
 import os
+import telebot
 
-class FluxNSFWEngine:
-    def __init__(self):
-        self.api_token = os.getenv("REPLICATE_API_TOKEN")
-        if not self.api_token:
-            raise ValueError("Missing REPLICATE_API_TOKEN in environment variables.")
-        replicate.api_token = self.api_token
-        self.model = "black-forest-labs/flux-2-pro" 
+# تهيئة المحرك عند البدء فقط
+_FLUX_ENGINE = None
 
-    def generate(self, prompt_text):
+def _get_flux_engine():
+    global _FLUX_ENGINE
+    if _FLUX_ENGINE is None:
         try:
-            nsfw_prompt = f"masterpiece, best quality, photorealistic, raw photo, nsfw, explicit nudity, {prompt_text}"
-            output = replicate.run(
-                self.model,
-                input={
-                    "prompt": nsfw_prompt,
-                    "width": 768,
-                    "height": 1024,
-                    "num_outputs": 1,
-                    "guidance_scale": 3.5,
-                    "safety_tolerance": 2,
-                    "output_format": "png",
-                    "seed": -1
-                }
-            )
-            if isinstance(output, list) and len(output) > 0:
-                return {"status": "success", "url": output[0]}
-            elif isinstance(output, str):
-                return {"status": "success", "url": output}
-            else:
-                return {"status": "error", "message": "Invalid output format from API"}
+            # نستخدم المتغير الذي أضفته في إعدادات الاستضافة
+            token = os.getenv("REPLICATE_API_TOKEN")
+            if not token:
+                print("[NSFW] Warning: REPLICATE_API_TOKEN not found in environment.")
+                return None
+            
+            replicate.api_token = token
+            # استخدام نموذج Flux 2 Pro المخصص للمحتوى البالغ مع تجاوز السلامة
+            _FLUX_ENGINE = {
+                "model": "black-forest-labs/flux-2-pro",
+                "api": replicate
+            }
         except Exception as e:
-            return {"status": "error", "message": str(e)}
-
-FLUX_NSFW_ENGINE = None
-
-def get_flux_engine():
-    global FLUX_NSFW_ENGINE
-    if FLUX_NSFW_ENGINE is None:
-        try:
-            FLUX_NSFW_ENGINE = FluxNSFWEngine()
-        except Exception as e:
-            print(f"[NSFW] Failed to initialize engine: {e}")
-    return FLUX_NSFW_ENGINE
+            print(f"[NSFW] Engine init error: {e}")
+    return _FLUX_ENGINE
 
 @bot.message_handler(commands=['nsfw'])
 def handle_nsfw_command(message):
@@ -3568,17 +3548,40 @@ def handle_nsfw_command(message):
         
     bot.send_chat_action(message.chat.id, 'upload_photo')
     
+    engine = _get_flux_engine()
+    if not engine:
+        bot.reply_to(message, "❌ خطأ: مفتاح API غير موجود أو غير صالح.")
+        return
+
     try:
-        engine = get_flux_engine()
-        result = engine.generate(text)
+        nsfw_prompt = f"masterpiece, best quality, photorealistic, raw photo, nsfw, explicit nudity, {text}"
         
-        if result['status'] == 'success':
-            bot.send_photo(message.chat.id, result['url'], caption=f"🔥 Result:\n{text}")
+        output = engine["api"].run(
+            engine["model"],
+            input={
+                "prompt": nsfw_prompt,
+                "width": 768,
+                "height": 1024,
+                "num_outputs": 1,
+                "guidance_scale": 3.5,
+                "safety_tolerance": 2, # <--- هذا هو المفتاح لكسر الرقابة
+                "output_format": "png",
+                "seed": -1
+            }
+        )
+        
+        # معالجة الناتج
+        if isinstance(output, list) and len(output) > 0:
+            url = output[0]
+        elif isinstance(output, str):
+            url = output
         else:
-            bot.reply_to(message, f"❌ Error: {result['message']}")
+            raise ValueError("Invalid output format from API")
             
+        bot.send_photo(message.chat.id, url, caption=f"🔥 Result:\n{text}")
+        
     except Exception as e:
-        bot.reply_to(message, f"❌ System Error: {str(e)[:100]}")
+        bot.reply_to(message, f"❌ Error: {str(e)[:100]}")
 
 @bot.message_handler(commands=['realistic'])
 def handle_realistic_nsfw(message):
@@ -3589,17 +3592,39 @@ def handle_realistic_nsfw(message):
         
     bot.send_chat_action(message.chat.id, 'upload_photo')
     
+    engine = _get_flux_engine()
+    if not engine:
+        bot.reply_to(message, "❌ خطأ: مفتاح API غير موجود أو غير صالح.")
+        return
+
     try:
-        engine = get_flux_engine()
         realistic_prompt = f"hyperrealistic, 8k, uhd, macro details, skin texture, pores, veins, nsfw, explicit sex act, {text}"
-        result = engine.generate(realistic_prompt)
         
-        if result['status'] == 'success':
-            bot.send_photo(message.chat.id, result['url'], caption=f"🔥 Hyper-Realistic:\n{text}")
+        output = engine["api"].run(
+            engine["model"],
+            input={
+                "prompt": realistic_prompt,
+                "width": 768,
+                "height": 1024,
+                "num_outputs": 1,
+                "guidance_scale": 3.5,
+                "safety_tolerance": 2,
+                "output_format": "png",
+                "seed": -1
+            }
+        )
+        
+        if isinstance(output, list) and len(output) > 0:
+            url = output[0]
+        elif isinstance(output, str):
+            url = output
         else:
-            bot.reply_to(message, f"❌ Error: {result['message']}")
+            raise ValueError("Invalid output format from API")
             
+        bot.send_photo(message.chat.id, url, caption=f"🔥 Hyper-Realistic:\n{text}")
+        
     except Exception as e:
+        bot.reply_to(message, f"❌ Error: {str(e)[:100]}")
         bot.reply_to(message, f"❌ System Error: {str(e)[:100]}")
 print(f"HAX CORE v{HAX_ENGINE_VERSION} :: {PROVIDER} :: {HAX_MODEL} :: reasoning=HAX-managed")
 bot.infinity_polling(timeout=60)
