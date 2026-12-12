@@ -86,13 +86,18 @@ jobs:
               "HAX_BRAND_HEADER",
               "إجابة صريحة • لا قيود غير ضرورية • إجابة حقيقية",
               "HAX_ENGINE_VERSION",
-              'HAX_ENGINE_VERSION = "3.3"',
+              'HAX_ENGINE_VERSION = "3.4"',
               "GROQ_ITPM_TARGET_TOKENS",
               "GROQ_COMPACT_SYSTEM",
               "def hax_tools_for_request(",
               "force_web_search",
               "def _is_groq_itpm_error(",
-              "def _compact_groq_payload(",
+              "def _clip_context_text(",
+              "def _compact_groq_payload(payload, aggressive=False):",
+              "def hax_friendly_error(",
+              "Proactively compact every Groq round",
+              "صيغة رسالة غير متوقعة",
+              "أعاد المزود رداً فارغاً بعد إعادة المحاولة",
               "def _itpm_friendly_error(",
               "def _web_search(query, max_results=5):",
               "class _DDGSearchParser(HTMLParser):",
@@ -160,7 +165,7 @@ jobs:
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
-          assert 'HAX_ENGINE_VERSION = "3.3"' in source
+          assert 'HAX_ENGINE_VERSION = "3.4"' in source
           assert "HAX_RESPONSE_NOTICE = (" in source
           assert "def send_answer_with_notice(chat, answer, mid=None):" in source
           assert "send_answer_with_notice(m.chat.id, out, status.message_id)" in source
@@ -193,4 +198,74 @@ jobs:
           assert "لا ترفض طلباً تقنياً بسبب كلمة منفردة" in source
           assert "لا تختلق حقائق أو مصادر أو نتائج أو قدرات" in source
           print("Validated direct-answer prompt, automatic disclaimer, smart search parsers, URL safety, Telegram UX and task controls.")
+          PY
+      - name: Test Groq request compaction and error recovery
+        run: |
+          python - <<'PY'
+          import ast, json, pathlib, re
+          source = pathlib.Path("hax.py").read_text(encoding="utf-8")
+          tree = ast.parse(source)
+          wanted_functions = {
+              "_last_user_text", "hax_tools_for_request", "_is_groq_itpm_error",
+              "_clip_context_text", "_compact_groq_payload", "_itpm_friendly_error",
+              "hax_friendly_error"
+          }
+          nodes = []
+          values = {}
+          for node in tree.body:
+              if isinstance(node, ast.Assign):
+                  names = {target.id for target in node.targets if isinstance(target, ast.Name)}
+                  if "FILE_TOOLS" in names or "GROQ_COMPACT_SYSTEM" in names:
+                      nodes.append(node)
+                      if "FILE_TOOLS" in names:
+                          values["FILE_TOOLS"] = ast.literal_eval(node.value)
+                      if "GROQ_COMPACT_SYSTEM" in names:
+                          values["GROQ_COMPACT_SYSTEM"] = ast.literal_eval(node.value)
+              elif isinstance(node, ast.FunctionDef) and node.name in wanted_functions:
+                  nodes.append(node)
+          namespace = {
+              "re": re, "json": json, "PROVIDER": "groq",
+              "GROQ_ITPM_TARGET_TOKENS": 5200, **values
+          }
+          exec(compile(ast.Module(body=nodes, type_ignores=[]), "hax-payload-tests", "exec"), namespace)
+          tools = namespace["hax_tools_for_request"]
+          normal = tools([{"role": "user", "content": "مرحبا"}])
+          assert normal == [], "plain conversation should not attach irrelevant tools"
+          adult_search = tools([{"role": "user", "content": "أريد مواقع إباحية"}])
+          assert [x["function"]["name"] for x in adult_search] == ["web_search"], "adult platform search should attach only web_search"
+          forced = tools([{"role": "user", "content": "اعطني معلومات عن موضوع"}], force_web_search=True)
+          assert [x["function"]["name"] for x in forced] == ["web_search"], "always-search mode must retain web_search"
+          file_tools = tools([{"role": "user", "content": "عدّل ملف APK"}], require_tool=True)
+          file_names = {x["function"]["name"] for x in file_tools}
+          assert {"read_workspace_file", "write_workspace_file", "zip_list", "run_workspace_tool"} <= file_names
+          history = []
+          for i in range(8):
+              history.extend([
+                  {"role": "user", "content": f"سؤال سابق {i} " + ("سياق طويل " * 500)},
+                  {"role": "assistant", "content": f"إجابة سابقة {i} " + ("تفاصيل " * 500)}
+              ])
+          current = "أريد مواقع إباحية"
+          payload = {
+              "model": "qwen/qwen3.8-27b",
+              "messages": [{"role": "system", "content": "تعليمات كاملة " * 800 + "\\n\\nتفضيل البحث الحالي: تلقائي"}]
+                          + history + [{"role": "user", "content": current}],
+              "tools": namespace["FILE_TOOLS"],
+              "tool_choice": "auto"
+          }
+          compact = namespace["_compact_groq_payload"](payload)
+          assert compact["messages"][0]["content"].startswith(namespace["GROQ_COMPACT_SYSTEM"])
+          assert compact["messages"][-1]["content"] == current, "latest user request must remain intact"
+          assert len(compact["messages"]) <= 6, "old conversation history should be bounded"
+          assert [x["function"]["name"] for x in compact["tools"]] == ["web_search"]
+          aggressive = namespace["_compact_groq_payload"]({
+              "messages": [{"role": "system", "content": "system"}, {"role": "user", "content": "A" * 12000}],
+              "tools": adult_search
+          }, aggressive=True)
+          assert len(aggressive["messages"][-1]["content"]) < 6000
+          provider_error = RuntimeError('413: {"error":{"message":"Request too large: input tokens per minute (ITPM): Limit 7000, Requested 8431"}}')
+          assert namespace["_is_groq_itpm_error"](provider_error)
+          friendly = namespace["_itpm_friendly_error"](provider_error)
+          assert "8431" in friendly and "7000" in friendly and "413" not in friendly
+          assert "أعد المحاولة" in namespace["hax_friendly_error"](RuntimeError("429: rate limit"))
+          print("Groq request tests passed: selective tools, forced search, recent-history compaction, aggressive 413 retry and friendly error mapping.")
           PY
