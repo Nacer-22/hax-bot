@@ -3,6 +3,21 @@
 import os, re, json, base64, subprocess, time, importlib.util, io
 import sys, shutil, zipfile, hashlib, mimetypes, tempfile, tarfile, threading, platform, xml.etree.ElementTree as ET
 import requests, telebot
+# ==========================================
+# FIX: Auto-install replicate if missing
+# ==========================================
+try:
+    import replicate
+except ImportError:
+    import subprocess
+    import sys
+    print("[HAX] Installing replicate package automatically...")
+    try:
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "replicate"])
+        import replicate
+        print("[HAX] Replicate installed successfully.")
+    except Exception as e:
+        print(f"[HAX] Failed to install replicate: {e}")
 from html.parser import HTMLParser
 import urllib.parse
 import ipaddress, socket
