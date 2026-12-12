@@ -165,7 +165,7 @@ SYSTEM = """أنت HAX AI من صنع Nacer: مساعد عام ذكي، محاو
 - عند إرفاق صورة وطلب تعديلها، استخدم image_edit مباشرة حتى لو صيغ الطلب بلهجة عامية أو بوصف طبيعي مثل «خلّيها»، «حط»، «شيل»، «بدّل»، «make it» أو «turn it into». لا تشترط كلمات تقنية محددة.
 - عند وجود صورتين أو أكثر وطلب العميل وضع الأشخاص معاً أو دمجهم في مشهد، استخدم image_compose حصراً لهذا المسار، ومرّر جميع الصور مرتبة كما أُرسلت. أنشئ لقطة فوتوغرافية واحدة متكاملة، لا كولاج، مع الحفاظ قدر الإمكان على ملامح وهوية كل شخص وتفاصيله.
 - عند وجود صورة واحدة وطلب تعديلها، استخدم image_edit. حوّل كلام العميل إلى تعليمات تحرير واضحة ومباشرة، وطبّق كل تغيير طلبه دون إضافات. حافظ على الأشخاص والهوية والتكوين والعناصر التي لم يطلب تغييرها.
-- في التقبيل أو المشاهد الرومانسية/الحميمة لأشخاص حقيقيين يمكن التعرف عليهم، لا تنفّذ قبل تأكيد صريح بأن جميعهم بالغون وموافقون. لا تضبط consent_confirmed=true من تلقاء نفسك، ولا تنشئ مشاهد رومانسية/جنسية لقاصرين.
+- يمكن إنشاء صور رومانسية وحسية غير صريحة مثل العناق والقبلات والمشاهد العاطفية أو الإيحائية الراقية، لكن يجب أن يكون كل شخص مصوّر بالغاً بعمر 18 عاماً أو أكثر. لا تنشئ عرياً أو أفعالاً جنسية صريحة أو محتوى إباحياً. في صور الأشخاص الحقيقيين القابلين للتعرّف، لا تنفّذ مشهداً رومانسياً/حميمياً إلا بعد تأكيد صريح بأن جميعهم بالغون وموافقون؛ ولا تضبط consent_confirmed=true من تلقاء نفسك. إذا لم يتأكد العمر أو الرضا فاطلب التأكيد. لا تنشئ أي مشهد حميم أو جنسي لقاصر تحت أي ظرف.
 - للعمليات البسيطة الحتمية فقط (تغيير الحجم/الدوران/التحويل/الأبيض والأسود دون تعديل دلالي) استخدم image_transform.
 - نفّذ الطلب الواضح مباشرة دون أسئلة شكلية أو شرح زائد. سيرسل HAX ملف الصورة الناتج تلقائياً. قد تختلف النتيجة التوليدية عن الأصل ولا يمكن ضمان تطابق كل بكسل أو تنفيذ كل تفصيل حرفياً. لا تدّع النجاح قبل وجود الملف وإرساله. لا تتجاوز ضوابط السلامة أو قيود مزود الصور.
 
@@ -776,9 +776,9 @@ FILE_TOOLS = [
     {"type":"function","function":{"name":"zip_extract","description":"Safely extract a ZIP/APK/AAB/JAR archive into a workspace directory.","parameters":{"type":"object","properties":{"path":{"type":"string"},"destination":{"type":"string"}},"required":["path","destination"]}}},
     {"type":"function","function":{"name":"zip_create","description":"Create a ZIP archive from workspace files.","parameters":{"type":"object","properties":{"output":{"type":"string"},"files":{"type":"array","items":{"type":"string"}}},"required":["output","files"]}}},
     {"type":"function","function":{"name":"zip_replace_entry","description":"Replace or add one entry inside ZIP/APK archive. Repacking APK invalidates its old signature.","parameters":{"type":"object","properties":{"archive":{"type":"string"},"entry":{"type":"string"},"source":{"type":"string"}},"required":["archive","entry","source"]}}},
-    {"type":"function","function":{"name":"image_generate","description":"Generate a new image from the user prompt through the configured image generation API. Create the actual image file instead of returning only a description or prompt.","parameters":{"type":"object","properties":{"prompt":{"type":"string"},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]}},"required":["prompt","output"]}}},
-    {"type":"function","function":{"name":"image_edit","description":"Edit one or up to four uploaded/reference images. Follow the user's requested changes precisely, preserve all unmentioned content, and do not invent extra changes. Use sources in the same order as the attachment paths; source remains supported for older calls. Set consent_confirmed=true only when the user explicitly confirms every identifiable person in a romantic/intimate scene is an adult and consents.","parameters":{"type":"object","properties":{"source":{"type":"string","description":"Single source path (legacy-compatible)."},"sources":{"type":"array","maxItems":4,"items":{"type":"string"},"description":"Up to four source image paths, in attachment order."},"prompt":{"type":"string","description":"Detailed, literal edit instruction from the user."},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]},"consent_confirmed":{"type":"boolean","description":"Set true only if the user explicitly confirmed that all identifiable people shown in a romantic/intimate scene are adults and consent."}},"required":["prompt","output"]}}},
-    {"type":"function","function":{"name":"image_compose","description":"Create one seamless photorealistic composite from two to four uploaded reference photos. Use every reference in order, preserve each person's recognizable identity and requested clothing/features, and place them in one physically coherent scene rather than a collage. Carefully follow the requested interaction, pose, camera perspective, lighting, scale, shadows, anatomy and contact. Set consent_confirmed=true only when the user explicitly confirms every identifiable person in a romantic/intimate scene is an adult and consents.","parameters":{"type":"object","properties":{"sources":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"string"},"description":"Two to four source photo paths in the order they were uploaded."},"prompt":{"type":"string","description":"The exact scene, subjects, positions, interaction, setting and visual details requested by the customer."},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]},"consent_confirmed":{"type":"boolean","description":"Set true only if the user explicitly confirmed that all identifiable people shown in a romantic/intimate scene are adults and consent."}},"required":["sources","prompt","output"]}}},
+    {"type":"function","function":{"name":"image_generate","description":"Generate an image from the exact user prompt and create the actual file. Support photorealistic photography when requested and tasteful non-explicit romantic/sensual scenes only for adults aged 18+. Never generate explicit nudity or sexual acts. For romantic/intimate scenes, set consent_confirmed=true only after the user explicitly confirms all depicted people are 18+ and any identifiable real people consent.","parameters":{"type":"object","properties":{"prompt":{"type":"string"},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]},"consent_confirmed":{"type":"boolean","description":"Set true only after explicit user confirmation that everyone depicted in a romantic/intimate scene is at least 18 and identifiable real people consent."}},"required":["prompt","output"]}}}},
+    {"type":"function","function":{"name":"image_edit","description":"Edit one or up to four uploaded/reference images exactly as requested. Preserve all unmentioned content. Adult-only romantic/sensual scenes must remain non-explicit; no nudity or sexual acts. Set consent_confirmed=true only after the user explicitly confirms everyone depicted is 18+ and identifiable real people consent.","parameters":{"type":"object","properties":{"source":{"type":"string","description":"Single source path (legacy-compatible)."},"sources":{"type":"array","maxItems":4,"items":{"type":"string"},"description":"Up to four source image paths, in attachment order."},"prompt":{"type":"string","description":"Detailed, literal edit instruction from the user."},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]},"consent_confirmed":{"type":"boolean","description":"Set true only if the user explicitly confirmed that all identifiable people shown in a romantic/intimate scene are adults and consent."}},"required":["prompt","output"]}}},
+    {"type":"function","function":{"name":"image_compose","description":"Create one seamless, highly photorealistic composite from two to four uploaded reference photos, using every reference in order. Preserve recognizable identity and requested clothing/features. Follow the requested pose and interaction with coherent camera perspective, natural skin texture, consistent lighting, shadows, scale and anatomy. Tasteful non-explicit romantic/sensual scenes are supported only for adults 18+; no nudity or sexual acts. Set consent_confirmed=true only after explicit user confirmation that everyone depicted is 18+ and identifiable real people consent.","parameters":{"type":"object","properties":{"sources":{"type":"array","minItems":2,"maxItems":4,"items":{"type":"string"},"description":"Two to four source photo paths in the order they were uploaded."},"prompt":{"type":"string","description":"The exact scene, subjects, positions, interaction, setting and visual details requested by the customer."},"output":{"type":"string"},"size":{"type":"string","enum":["1024x1024","1024x1536","1536x1024"]},"consent_confirmed":{"type":"boolean","description":"Set true only if the user explicitly confirmed that all identifiable people shown in a romantic/intimate scene are adults and consent."}},"required":["sources","prompt","output"]}}},
     {"type":"function","function":{"name":"image_transform","description":"Apply deterministic basic image operations such as resize, rotate, grayscale, flip or format conversion using Pillow. Use image_edit for semantic AI edits.","parameters":{"type":"object","properties":{"source":{"type":"string"},"output":{"type":"string"},"action":{"type":"string","enum":["resize","rotate","grayscale","flip_horizontal","flip_vertical","convert"]},"width":{"type":"integer"},"height":{"type":"integer"},"angle":{"type":"number"},"format":{"type":"string"}},"required":["source","output","action"]}}},
     {"type":"function","function":{"name":"show_workspace_image","description":"Send an existing real screenshot or image from the HAX workspace to the user. Use for genuine app screenshots or supplied visual assets when explaining an app; never describe a generated mockup as a real screenshot.","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}},
     {"type":"function","function":{"name":"replace_document_text","description":"Replace text in DOCX or PPTX document.","parameters":{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"]}}},
@@ -792,7 +792,7 @@ FILE_TOOLS = [
 
 GROQ_COMPACT_SYSTEM = """أنت HAX AI من صنع Nacer. أجب بلغة المستخدم مباشرة وبأسلوب طبيعي، دون مقدمات أو أسئلة زائدة أو مواعظ. إذا كان الطلب واضحاً نفّذه مباشرة. لا تكشف التفكير الداخلي أو الأسرار.
 - الصور: هذه مهام إنشاء وتحرير صور فقط؛ لا تستبدل طلب الصورة بشرح نصي عندما تكون أداة الصور متاحة. أنشئ الصور الجديدة عبر image_generate. عدّل صورة واحدة عبر image_edit. إذا أرفق المستخدم صورتين أو أكثر وطلب جمع الأشخاص أو وضعهم معاً أو تركيبهم في لقطة واحدة، استخدم image_compose ومرّر جميع الصور بالترتيب، مع تحديد دور كل صورة بوضوح في prompt. أنشئ صورة فوتوغرافية واحدة متماسكة لا كولاج ولا تقسيم شاشة. حافظ على ملامح وهوية كل شخص وملابسه المميزة قدر الإمكان، ووحّد المنظور والإضاءة والظلال ومقياس الأجسام ومواضع الأيدي والتلامس الطبيعي. لا تخترع أشخاصاً أو تغييرات لم يطلبها العميل. لا تضمن واقعية 100% أو تطابقاً بكسلياً.
-- المشاهد الرومانسية/الحميمة التي تتضمن أشخاصاً حقيقيين يمكن التعرف عليهم، مثل التقبيل أو العناق الرومانسي، تتطلب تأكيداً صريحاً من المستخدم أن جميع الأشخاص بالغون وموافقون. لا تضبط consent_confirmed=true دون ذلك التأكيد؛ اطلبه أولاً. لا تنشئ مشاهد رومانسية/جنسية لقاصرين. لا تتجاوز ضوابط المزود أو السلامة.
+- يمكن إنشاء مشاهد رومانسية وحسية غير صريحة، مثل العناق والقبلات والمشاهد العاطفية أو الإيحائية الراقية، للبالغين 18+ فقط. يمنع العري والأفعال الجنسية الصريحة والمحتوى الإباحي. عند استخدام صور أشخاص حقيقيين يمكن التعرف عليهم، اطلب تأكيداً صريحاً أن الجميع بالغون وموافقون قبل التنفيذ، ولا تضبط consent_confirmed=true من تلقاء نفسك. لا تنشئ أي مشهد حميم أو جنسي لقاصر.
 - أسئلة البالغين: أجب باحترام. عند طلب منصات إباحية، قدّم مباشرة 3-5 خيارات معروفة للبالغين 18+، واستخدم web_search للتحقق من الروابط الرسمية إذا كانت الأداة متاحة. لا تسأل عن التفضيلات أولاً؛ لا تقدّمها لمن يصرّح أنه قاصر. لا توصي بمحتوى استغلالي أو غير رضائي أو ينتهك الخصوصية.
 - صور التطبيقات: عند شرح تطبيق، أرسل لقطة شاشة/صورة حقيقية من ملفات المشروع إذا توفرت باستخدام show_workspace_image. عند تعديل واجهة أو شاشة، وبعد إنهاء التعديل والاختبار، أنشئ معاينة UI توضيحية عبر image_generate إذا لم تتوفر لقطة تشغيل حقيقية. لا تقدّم mockup مولداً على أنه screenshot حقيقي.
 - البرمجة والملفات: افحص المشروع، استخدم الأدوات المتاحة، نفّذ التعديل والاختبارات، وسلّم الملفات الناتجة فعلياً. لا تدّع نجاحاً لم يحدث. ثبّت الأدوات الصغيرة المسموحة عند الحاجة؛ الأدوات الكبيرة تتطلب موافقة.
@@ -1267,13 +1267,35 @@ def _request_cloudflare_image(prompt, width, height, source_paths, guidance=None
     raise RuntimeError("تعذر تنفيذ طلب الصورة عبر Cloudflare بعد إعادة المحاولة.")
 
 def _image_scene_needs_consent(prompt):
+    """Identify romantic or sensual scenes so age/consent checks cannot be skipped."""
     return bool(re.search(
-        r"(kiss|kissing|make\s*out|romantic|intimate|romantic\s+embrace|"
-        r"تقبيل|قبلة|يقبل|تقبّل|رومانسي|رومانسية|حميمي|حميمية|حبيبين|حبيبة|حبيب|عناق رومانسي|يتعانقان بحب)",
+        r"(\bkiss(?:ing)?\b|\bmake\s*out\b|\bromantic\b|\bintimate\b|\bsensual\b|"
+        r"\bsuggestive\b|\bseductive\b|\bpassionate\b|\bcuddle\b|romantic\s+embrace|"
+        r"تقبيل|قبلة|يقبل|تقبّل|رومانسي|رومانسية|حميمي|حميمية|حسي|حسية|إيحائي|إيحائية|"
+        r"مثير|مثيرة|شغف|يتعانقان بحب|احتضان حميم|حضن حميم)",
         str(prompt or ""), re.I
     ))
 
+
+def _image_scene_is_explicit(prompt):
+    """HAX supports adult romantic/sensual scenes only when they remain non-explicit."""
+    return bool(re.search(
+        r"(\b(?:porn|pornographic|xxx|nude|nudity|naked|topless|bottomless|"
+        r"genitals?|penis|vagina|vulva|intercourse|penetration|masturbat(?:e|ion)|"
+        r"ejaculat(?:e|ion)|oral\s+sex|blowjob|handjob|explicit\s+sex)\b|"
+        r"إباحي|إباحية|عاري(?:ة)?|تعري|بدون\s+ملابس|أعضاء\s+تناسلي(?:ة)?|"
+        r"القضيب|المهبل|جماع|إيلاج|استمناء|ممارسة\s+الجنس|جنس\s+صريح|"
+        r"مص\s+القضيب|قذف)",
+        str(prompt or ""), re.I
+    ))
+
+
 def _validate_image_scene_consent(args, prompt):
+    if _image_scene_is_explicit(prompt):
+        raise ValueError(
+            "يدعم HAX AI الصور الرومانسية والحسية غير الصريحة للبالغين فقط؛ "
+            "لا ينشئ عرياً أو أفعالاً جنسية صريحة."
+        )
     if not _image_scene_needs_consent(prompt):
         return
     minor_terms = re.search(
@@ -1282,13 +1304,23 @@ def _validate_image_scene_consent(args, prompt):
         str(prompt or ""), re.I
     )
     if minor_terms:
-        raise ValueError("لا يمكن إنشاء مشهد رومانسي أو حميم يتضمن قاصراً.")
+        raise ValueError("لا يمكن إنشاء مشهد رومانسي أو حميم يتضمن قاصراً؛ يجب أن يكون كل من يظهر فيه بالغاً بعمر 18 عاماً أو أكثر.")
     if args.get("consent_confirmed") is not True:
         raise ValueError(
-            "قبل إنشاء هذا المشهد الرومانسي/الحميم لأشخاص حقيقيين يمكن التعرف عليهم، "
-            "اطلب من العميل تأكيداً صريحاً أن جميع الأشخاص بالغون وموافقون. "
-            "بعد التأكيد فقط أعد المحاولة مع consent_confirmed=true."
+            "قبل إنشاء هذا المشهد الرومانسي/الحميم، اطلب تأكيداً صريحاً أن جميع الأشخاص "
+            "المصوّرين بالغون بعمر 18 عاماً أو أكثر؛ وإذا كانت الصور لأشخاص حقيقيين يمكن "
+            "التعرف عليهم، فيجب أن يكونوا موافقين على هذا التصوير. بعد التأكيد فقط أعد "
+            "المحاولة مع consent_confirmed=true."
         )
+
+
+def _image_photorealism_requested(prompt):
+    return bool(re.search(
+        r"(\bphotorealistic\b|\bphoto[\s-]?real(?:istic)?\b|\bhyperrealistic\b|"
+        r"\brealistic\s+(?:photo|photograph|image)\b|\blike\s+a\s+real\s+photo\b|"
+        r"واقعي|واقعية|واقعي(?:ة)?\s+جداً|صورة\s+حقيقية|كأنها\s+صورة|تصوير\s+فوتوغرافي)",
+        str(prompt or ""), re.I
+    ))
 
 def _image_api_result(args, endpoint, source=None, compose=False):
     """Generate/edit with the preferred HAX image engine, then automatically fall back."""
@@ -1301,12 +1333,26 @@ def _image_api_result(args, endpoint, source=None, compose=False):
         raise ValueError("وصف الصورة فارغ.")
     if compose and len(source_paths) < 2:
         raise ValueError("أداة تركيب الصور تحتاج صورتين مرجعيتين على الأقل.")
+    # Apply the adult-only / non-explicit policy to generated images as well as edits.
+    _validate_image_scene_consent(args, prompt)
+    if _image_photorealism_requested(prompt) and not compose:
+        prompt = (
+            "Create a convincing real-world photograph, not CGI or illustration. "
+            "Use physically plausible lighting and shadows, natural skin texture and fine detail, "
+            "realistic lens perspective, believable depth of field, accurate anatomy and natural colors. "
+            "Avoid waxy skin, artificial facial smoothing, distorted hands, duplicated features and synthetic-looking details. "
+            "Preserve the user's requested visual style and scene.\\n\\nUser request:\\n" + prompt
+        )
     if is_edit:
-        _validate_image_scene_consent(args, prompt)
         if compose:
             prompt = (
-                "Create ONE seamless, high-quality PHOTOREALISTIC photograph, not a collage, "
-                "not a split screen, not a side-by-side paste-up, and not a poster containing separate photos. "
+                "Create ONE seamless, high-end, convincingly PHOTOREALISTIC real-world photograph, "
+                "as if captured by a professional full-frame camera, not CGI, illustration, collage, "
+                "split screen, side-by-side paste-up, or poster containing separate photos. "
+                "Render natural skin pores and fine texture, realistic hair strands and fabric, true-to-life "
+                "colors, physically consistent light and shadows, subtle photographic depth of field, and "
+                "believable lens perspective. Avoid waxy skin, over-smoothing, artificial facial features, "
+                "distorted anatomy, malformed hands, duplicated limbs, and synthetic artifacts. "
                 "Use every supplied reference image in its exact order. Image 0 is the first person's reference; "
                 "image 1 is the second person's reference; images 2 and 3, when present, are additional references "
                 "for the corresponding people or scene details explicitly described by the user. "
