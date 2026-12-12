@@ -27,6 +27,7 @@ CF_API_TOKEN = (os.getenv("CF_API_TOKEN") or "").strip()
 CF_IMAGE_MODEL = (os.getenv("CF_IMAGE_MODEL") or "@cf/black-forest-labs/flux-2-klein-4b").strip()
 REPLICATE_API_TOKEN = (os.getenv("REPLICATE_API_TOKEN") or "").strip()
 REPLICATE_IMAGE_MODEL = (os.getenv("REPLICATE_IMAGE_MODEL") or "black-forest-labs/flux-kontext-pro").strip()
+REPLICATE_TEXT_IMAGE_MODEL = (os.getenv("REPLICATE_TEXT_IMAGE_MODEL") or "black-forest-labs/flux-2-pro").strip()
 # Optional OpenAI-compatible fallback.
 IMAGE_API_BASE_URL = (os.getenv("IMAGE_API_BASE_URL") or "").strip().rstrip("/")
 IMAGE_API_KEY = (os.getenv("IMAGE_API_KEY") or "").strip()
@@ -1268,6 +1269,66 @@ def _request_cloudflare_image(prompt, width, height, source_paths, guidance=None
             raise RuntimeError("تعذر الاتصال بمحرك Cloudflare للصور: " + str(exc)[:250]) from exc
     raise RuntimeError("تعذر تنفيذ طلب الصورة عبر Cloudflare بعد إعادة المحاولة.")
 
+def _request_replicate_flux2(prompt, aspect_ratio="1:1", resolution="1 MP"):
+    """Generate a new image from text with FLUX.2 Pro through Replicate."""
+    if not REPLICATE_API_TOKEN:
+        raise RuntimeError("REPLICATE_API_TOKEN غير مضبوط.")
+    input_data = {
+        "prompt": prompt,
+        "resolution": resolution,
+        "aspect_ratio": aspect_ratio,
+        "input_images": [],
+        "output_format": "webp",
+        "output_quality": 90,
+        "safety_tolerance": 2,
+    }
+    headers = {
+        "Authorization": "Bearer " + REPLICATE_API_TOKEN,
+        "Content-Type": "application/json",
+        "Prefer": "wait=60",
+    }
+    endpoint = "https://api.replicate.com/v1/models/" + REPLICATE_TEXT_IMAGE_MODEL + "/predictions"
+    try:
+        response = requests.post(endpoint, headers=headers, json={"input": input_data},
+                                 timeout=(20, 100))
+        if not response.ok:
+            detail = re.sub(r"\\s+", " ", response.text or "")[:500]
+            raise RuntimeError("Replicate FLUX.2 Pro أعاد HTTP " + str(response.status_code) + ". " + detail)
+        prediction = response.json()
+        status = prediction.get("status")
+        prediction_url = prediction.get("urls", {}).get("get")
+        if status not in ("succeeded", "successful") and prediction_url:
+            for _ in range(120):
+                time.sleep(2)
+                polled = requests.get(
+                    prediction_url,
+                    headers={"Authorization": "Bearer " + REPLICATE_API_TOKEN},
+                    timeout=(10, 30)
+                )
+                if not polled.ok:
+                    raise RuntimeError("تعذرت متابعة مهمة FLUX.2 Pro: HTTP " + str(polled.status_code))
+                prediction = polled.json()
+                status = prediction.get("status")
+                if status in ("succeeded", "successful", "failed", "canceled"):
+                    break
+        if status not in ("succeeded", "successful"):
+            detail = str(prediction.get("error") or prediction.get("logs") or status or "unknown")[:450]
+            raise RuntimeError("لم تكتمل مهمة FLUX.2 Pro (" + detail + ").")
+        output = prediction.get("output")
+        if isinstance(output, list):
+            output = output[0] if output else None
+        if isinstance(output, dict):
+            output = output.get("url") or output.get("image")
+        if not isinstance(output, str) or not _is_public_http_url(output):
+            raise RuntimeError("لم يُرجع FLUX.2 Pro رابط صورة صالحاً.")
+        image_response = requests.get(output, timeout=(10, 120), allow_redirects=True)
+        if not image_response.ok or not image_response.headers.get("Content-Type", "").lower().startswith("image/"):
+            raise RuntimeError("تعذر تنزيل الصورة الناتجة من FLUX.2 Pro.")
+        return image_response.content
+    except requests.RequestException as exc:
+        raise RuntimeError("تعذر الاتصال بـ Replicate FLUX.2 Pro: " + str(exc)[:250]) from exc
+
+
 def _request_replicate_kontext(prompt, source_path):
     """Edit one reference image with FLUX.1 Kontext Pro through Replicate."""
     if not REPLICATE_API_TOKEN:
@@ -1515,7 +1576,9 @@ def _image_api_result(args, endpoint, source=None, compose=False):
     local_ready = bool(IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL)
     cloudflare_ready = bool(CF_ACCOUNT_ID and CF_API_TOKEN)
     providers = ["local", "cloudflare"] if HAX_IMAGE_PROVIDER != "cloudflare" else ["cloudflare", "local"]
-    # Kontext Pro is an image-to-image editor: use it only for a single reference image.
+    # FLUX.2 Pro handles text-to-image; FLUX Kontext Pro handles single-image edits.
+    if REPLICATE_API_TOKEN and not is_edit and not source_paths:
+        providers.insert(0, "replicate_flux2")
     if REPLICATE_API_TOKEN and is_edit and len(source_paths) == 1:
         providers.insert(0, "replicate")
     # The bundled local InstructPix2Pix API consumes only the first reference; never drop others.
@@ -1529,7 +1592,9 @@ def _image_api_result(args, endpoint, source=None, compose=False):
         if provider == "cloudflare" and not cloudflare_ready:
             continue
         try:
-            if provider == "replicate":
+            if provider == "replicate_flux2":
+                binary = _request_replicate_flux2(prompt)
+            elif provider == "replicate":
                 binary = _request_replicate_kontext(prompt, source_paths[0])
             elif provider == "local":
                 binary = _request_compatible_image(prompt, size, endpoint, source_paths)
@@ -1541,7 +1606,7 @@ def _image_api_result(args, endpoint, source=None, compose=False):
             if binary:
                 break
         except Exception as exc:
-            error_item = {"local": "HAX", "cloudflare": "Cloudflare", "replicate": "Replicate FLUX.1 Kontext Pro"}.get(provider, provider) + ": " + str(exc)[:350]
+            error_item = {"local": "HAX", "cloudflare": "Cloudflare", "replicate": "Replicate FLUX.1 Kontext Pro", "replicate_flux2": "Replicate FLUX.2 Pro"}.get(provider, provider) + ": " + str(exc)[:350]
             errors.append(error_item)
             print("[image] " + error_item, flush=True)
     if not binary:
@@ -3118,7 +3183,7 @@ def _engine(m):
         "إدارة المحادثات: HAX\nتنسيق الأدوات والمهام: HAX\n"
         f"محرك النص الحالي: {HAX_MODEL}\n"
         f"محرك الرؤية: {HAX_VISION_MODEL or ('مدمج مع Qwen 3.8' if PROVIDER == 'groq' and HAX_MODEL == 'qwen/qwen3.8-27b' else 'غير مضبوط')}\n"
-        f"محرك الصور: {(REPLICATE_IMAGE_MODEL + ' (Replicate لتحرير صورة واحدة)') if REPLICATE_API_TOKEN else ((IMAGE_MODEL + ' (HAX أولاً)') if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else (('Cloudflare Workers AI / ' + CF_IMAGE_MODEL) if CF_ACCOUNT_ID and CF_API_TOKEN else 'غير مضبوط'))}\n"
+        f"محرك الصور: {((REPLICATE_TEXT_IMAGE_MODEL + ' للتوليد النصي + ' + REPLICATE_IMAGE_MODEL + ' للتحرير (Replicate)') if REPLICATE_API_TOKEN else ((IMAGE_MODEL + ' (HAX أولاً)') if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else (('Cloudflare Workers AI / ' + CF_IMAGE_MODEL) if CF_ACCOUNT_ID and CF_API_TOKEN else 'غير مضبوط')))}\n"
         f"مزود الاستدلال: {PROVIDER}\n"
         f"أمثلة التدريب المحلية: {hax_training_count()}"
     )
