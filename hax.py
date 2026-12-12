@@ -1697,6 +1697,8 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
             try:
                 name = call["function"]["name"]
                 labels = {
+                    "image_generate": "إنشاء صورة",
+                    "image_edit": "تعديل الصورة بالذكاء الاصطناعي",
                     "image_transform": "تعديل الصورة",
                     "write_workspace_file": "إنشاء أو تحديث ملف",
                     "replace_in_workspace_file": "تعديل محتوى الملف",
@@ -1791,6 +1793,39 @@ def send_answer_with_notice(chat, answer, mid=None):
         # A temporary Telegram delivery issue must not turn a completed answer into an error.
         print("[telegram] Could not send response disclaimer:", str(exc)[:200], flush=True)
     return sent
+
+def send_image_answer(chat, image_paths, mid=None):
+    paths = []
+    for path in image_paths or []:
+        if path and os.path.isfile(path) and path not in paths:
+            paths.append(path)
+    if not paths:
+        return False
+    if mid:
+        try:
+            bot.edit_message_text("✅ تم تجهيز الصورة.", chat, mid)
+        except Exception:
+            pass
+    delivered = 0
+    for path in paths:
+        try:
+            with open(path, "rb") as stream:
+                try:
+                    bot.send_photo(chat, stream)
+                except Exception:
+                    stream.seek(0)
+                    bot.send_document(chat, stream, visible_file_name=os.path.basename(path))
+            delivered += 1
+        except Exception as exc:
+            print("[telegram] Could not deliver generated image:", str(exc)[:250], flush=True)
+    if not delivered:
+        return False
+    try:
+        bot.send_message(chat, HAX_RESPONSE_NOTICE)
+    except Exception as exc:
+        print("[telegram] Could not send response disclaimer:", str(exc)[:200], flush=True)
+    return True
+
 
 def main_keyboard():
     markup = telebot.types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
@@ -2252,6 +2287,7 @@ def _t(m):
         if image_transform_request and not HAX_VISION_MODEL and not (PROVIDER == "groq" and HAX_MODEL == "qwen/qwen3.8-27b") and isinstance(msgs[-1]["content"], list):
             msgs[-1]["content"] = msgs[-1]["content"][0]["text"]
         file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary") or image_transform_request or image_generation_request or image_edit_request
+        generated_images = []
         progress("1/4 · فهم الطلب وتحديد المطلوب")
         out = llm(
             msgs,
@@ -2262,14 +2298,19 @@ def _t(m):
             chat_id=m.chat.id,
             owner_id=m.from_user.id,
             enable_web_search=(search_mode != "off"),
-            force_web_search=(search_mode == "always")
+            force_web_search=(search_mode == "always"),
+            output_images=generated_images
         )
         if cancel_event.is_set():
             raise InterruptedError("تم إيقاف المهمة بناءً على طلبك.")
         s["last"] = out
         s["hist"] += [{"role": "user", "content": m.text}, {"role": "assistant", "content": out}]
         save()
-        send_answer_with_notice(m.chat.id, out, status.message_id)
+        if generated_images:
+            if not send_image_answer(m.chat.id, generated_images, status.message_id):
+                send_answer_with_notice(m.chat.id, out, status.message_id)
+        else:
+            send_answer_with_notice(m.chat.id, out, status.message_id)
     except InterruptedError:
         say(
             m.chat.id,
