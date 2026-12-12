@@ -22,7 +22,7 @@ API_KEY = (
 # HAX owns orchestration, memory, tools, task flow and reasoning profiles.
 # The original MODEL environment variable remains a compatibility fallback for FadeHost.
 HAX_NAME = "HAX AI"
-HAX_ENGINE_VERSION = "3.2"
+HAX_ENGINE_VERSION = "3.3"
 HAX_CREATOR = "صنع بواسطة Nacer"
 HAX_TAGLINE = "إجابة صريحة • لا قيود غير ضرورية • إجابة حقيقية"
 HAX_BRAND_HEADER = f"🔥 {HAX_NAME}\n{HAX_TAGLINE}\n{HAX_CREATOR}"
@@ -45,6 +45,12 @@ RESOURCE_APPROVALS = {}
 RESOURCE_APPROVALS_LOCK = threading.Lock()
 WORKDIR   = os.path.expanduser(os.getenv("WORKDIR", "/data/hax_workspace"))
 MAX_HIST, MAX_CHARS = 18, 40000
+# Groq's on-demand ITPM quota is lower than the model's context window.
+# Keep normal requests lean and leave headroom for concurrent owner chats.
+try:
+    GROQ_ITPM_TARGET_TOKENS = max(2500, int(os.getenv("GROQ_ITPM_TARGET_TOKENS", "5600")))
+except (TypeError, ValueError):
+    GROQ_ITPM_TARGET_TOKENS = 5600
 
 BASES = {"ollama": "http://127.0.0.1:11434/v1",
          "openrouter": "https://openrouter.ai/api/v1",
@@ -278,7 +284,9 @@ def api(path, payload=None, method="POST"):
     if PROVIDER == "openrouter":
         h["HTTP-Referer"] = "https://t.me/HAX_TEAM_aiBOT"; h["X-Title"] = "HAX AI"
     r = requests.request(method, BASE + path, headers=h, json=payload, timeout=600)
-    if r.status_code >= 400: raise RuntimeError(f"{r.status_code}: {r.text[:300]}")
+    if r.status_code >= 400:
+        # Keep enough provider detail internally to classify quota and context errors.
+        raise RuntimeError(f"{r.status_code}: {r.text[:1200]}")
     return r.json()
 
 
@@ -470,6 +478,151 @@ FILE_TOOLS = [
     {"type":"function","function":{"name":"run_workspace_tool","description":"Run an installed allowlisted file-processing program such as apktool, jadx, adb, sdkmanager, aapt, zipalign, ffmpeg, zip, unzip or 7z inside the workspace. No shell command is used.","parameters":{"type":"object","properties":{"tool":{"type":"string"},"args":{"type":"array","items":{"type":"string"}}},"required":["tool","args"]}}},
     {"type":"function","function":{"name":"install_android_toolchain","description":"Install Java 17, JADX, APKTool and Android SDK command-line/platform/build tools into the writable workspace without sudo. May take several minutes and use several hundred MB.","parameters":{"type":"object","properties":{},"required":[]}}}
 ]
+
+GROQ_COMPACT_SYSTEM = """أنت HAX AI من صنع Nacer. أجب بلغة المستخدم مباشرة وبأسلوب طبيعي، دون مقدمات أو أسئلة زائدة أو مواعظ. إذا كان الطلب واضحاً نفّذه مباشرة. لا تكشف التفكير الداخلي أو الأسرار.
+- أسئلة البالغين: أجب باحترام. عند طلب منصات إباحية، قدّم مباشرة 3-5 خيارات معروفة للبالغين 18+، واستخدم web_search للتحقق من الروابط الرسمية إذا كانت الأداة متاحة. لا تسأل عن التفضيلات أولاً؛ لا تقدّمها لمن يصرّح أنه قاصر. لا توصي بمحتوى استغلالي أو غير رضائي أو ينتهك الخصوصية.
+- البرمجة والملفات: افحص المشروع، استخدم الأدوات المتاحة، نفّذ التعديل والاختبارات، وسلّم الملفات الناتجة فعلياً. لا تدّع نجاحاً لم يحدث. ثبّت الأدوات الصغيرة المسموحة عند الحاجة؛ الأدوات الكبيرة تتطلب موافقة.
+- التطبيقات: حلّل APK والمشاريع، وعدّل الواجهات والتصميم باحتراف. ساعد في الاختبارات والهندسة العكسية المصرّح بها والمحاكاة المحلية. لا تتجاوز مصادقة أو دفعاً أو ترخيصاً أو DRM لتطبيق طرف ثالث دون تفويض؛ اعرض بديلاً عملياً.
+- التصميم: اختر تلقائياً لوحة ألوان متناسقة وتسلسلاً بصرياً واضحاً وتصميماً responsive وRTL/LTR، ثم اختبر الناتج.
+- البحث: استخدم web_search عند طلب البحث أو المعلومات الحديثة أو النادرة. لا تخترع روابط أو مصادر؛ ميّز المؤكد من غير المؤكد.
+- الدقة: لا تختلق حقائق أو نتائج أدوات. لا تضف إخلاء المسؤولية داخل الإجابة؛ سيُرسل HAX إشعاراً منفصلاً بعدها. احمِ مفاتيح API وتوكنات Telegram والبيانات الخاصة.
+- الأدوات: استخدم فقط الأدوات المرفقة بالطلب، ولا تطلب من المستخدم تثبيت أداة صغيرة موجودة في القائمة المسموحة. لا تشغّل ملفات مجهولة تلقائياً."""
+
+def _last_user_text(messages):
+    for item in reversed(messages or []):
+        if item.get("role") != "user":
+            continue
+        body = item.get("content", "")
+        if isinstance(body, str):
+            return body
+        if isinstance(body, list):
+            return "\n".join(
+                str(part.get("text", "")) for part in body
+                if isinstance(part, dict) and part.get("type") == "text"
+            )
+    return ""
+
+def hax_tools_for_request(messages, require_tool=False, allow_web_search=True):
+    """Attach only the tool schemas relevant to this request; this saves Groq ITPM."""
+    text = _last_user_text(messages)
+    low = text.lower()
+    selected = set()
+    search_intent = bool(re.search(
+        r"(ابحث|بحث|مصادر|رابط|روابط|مواقع|منصات|أفضل|الافضل|الأفضل|احدث|أحدث|آخر|اليوم|حاليا|حالياً|"
+        r"search|find|website|websites|sites|platforms|porn|adult|latest|recent|today|news)",
+        low, re.I
+    ))
+    if allow_web_search and search_intent:
+        selected.add("web_search")
+    if require_tool:
+        selected.update({"list_files", "read_workspace_file", "file_info"})
+        if re.search(r"(apk|aab|jar|zip|7z|rar|أرشيف|تطبيق أندرويد|حزمة أندرويد)", low, re.I):
+            selected.update({
+                "zip_list", "zip_extract", "zip_create", "zip_replace_entry",
+                "system_tool_status", "run_workspace_tool", "request_resource_install",
+                "install_android_toolchain"
+            })
+        if re.search(r"(صورة|صور|image|resize|rotate|grayscale|قص الصورة|حوّل الصورة)", low, re.I):
+            selected.update({"image_transform", "request_resource_install"})
+        if re.search(r"(docx|pptx|مستند|وورد|بوربوينت)", low, re.I):
+            selected.update({"replace_document_text", "request_resource_install"})
+        if re.search(r"(xlsx|excel|جدول|خلية|spreadsheet)", low, re.I):
+            selected.update({"set_spreadsheet_cell", "request_resource_install"})
+        if re.search(r"(أنشئ|انشئ|إنشاء|اكتب|احفظ|عدّل|عدل|غيّر|غير|ملف|كود|code|project|مشروع)", low, re.I):
+            selected.update({"write_workspace_file", "replace_in_workspace_file"})
+        if re.search(r"(انسخ|نسخة|copy|انقل|نقل|rename|move)", low, re.I):
+            selected.update({"copy_workspace_file", "move_workspace_file"})
+        if re.search(r"(ثبّت|ثبت|تثبيت|حمّل|حمل|install|package|حزمة|أداة|اداة|toolchain)", low, re.I):
+            selected.update({"system_tool_status", "request_resource_install", "install_python_package"})
+        if re.search(r"(شغّل|شغل|نفّذ|نفذ|build|بناء|compile|اختبر|اختبار|test|jadx|apktool|gradle|adb)", low, re.I):
+            selected.update({"system_tool_status", "run_workspace_tool"})
+        if len(selected) <= 3:
+            selected.update({"write_workspace_file", "replace_in_workspace_file", "run_workspace_tool"})
+    return [
+        tool for tool in FILE_TOOLS
+        if tool.get("function", {}).get("name") in selected
+    ]
+
+def _is_groq_itpm_error(exc):
+    if PROVIDER != "groq":
+        return False
+    message = str(exc).lower()
+    return "input tokens per minute" in message or "itpm" in message
+
+def _compact_groq_payload(payload):
+    """One automatic reduced-context retry for Groq ITPM 413 responses."""
+    reduced = dict(payload)
+    messages = list(payload.get("messages") or [])
+    if not messages:
+        return reduced
+
+    system = dict(messages[0]) if messages[0].get("role") == "system" else None
+    user_index = max(
+        (i for i, item in enumerate(messages) if item.get("role") == "user"),
+        default=len(messages) - 1
+    )
+    old_start = 1 if system else 0
+    old_history = messages[old_start:user_index]
+    current_and_tool_flow = messages[user_index:]
+
+    # Preserve only the most recent previous exchange; retain the active request and
+    # its tool-call/result chain so an in-progress file task can continue correctly.
+    compact_history = []
+    for item in old_history[-2:]:
+        copy_item = dict(item)
+        body = copy_item.get("content")
+        if isinstance(body, str) and len(body) > 1200:
+            copy_item["content"] = body[:900] + "\n[سياق سابق مختصر]"
+        compact_history.append(copy_item)
+
+    compact_flow = []
+    current_limit = max(7000, min(11000, GROQ_ITPM_TARGET_TOKENS * 2))
+    for index, item in enumerate(current_and_tool_flow):
+        copy_item = dict(item)
+        body = copy_item.get("content")
+        if isinstance(body, str):
+            cap = current_limit if index == 0 else (2800 if copy_item.get("role") == "tool" else 2200)
+            if len(body) > cap:
+                copy_item["content"] = body[:cap] + "\n[اختُصر جزء من السياق لتجاوز حد Groq]"
+        compact_flow.append(copy_item)
+
+    compact_messages = []
+    if system:
+        original_system = str(system.get("content") or "")
+        preference = ""
+        marker = "\n\nتفضيل البحث الحالي:"
+        if marker in original_system:
+            preference = original_system[original_system.index(marker):]
+        system["content"] = GROQ_COMPACT_SYSTEM + preference
+        compact_messages.append(system)
+    compact_messages.extend(compact_history)
+    compact_messages.extend(compact_flow)
+    reduced["messages"] = compact_messages
+
+    if payload.get("tools"):
+        reduced["tools"] = hax_tools_for_request(
+            compact_messages,
+            require_tool=payload.get("tool_choice") == "required",
+            allow_web_search=True
+        )
+        if not reduced["tools"]:
+            reduced.pop("tools", None)
+            reduced.pop("tool_choice", None)
+        elif payload.get("tool_choice"):
+            reduced["tool_choice"] = payload["tool_choice"]
+    return reduced
+
+def _itpm_friendly_error(exc):
+    raw = str(exc)
+    limit = re.search(r"Limit\s+(\d+)", raw, re.I)
+    requested = re.search(r"Requested\s+(\d+)", raw, re.I)
+    limit_text = limit.group(1) if limit else str(GROQ_ITPM_TARGET_TOKENS)
+    requested_text = requested.group(1) if requested else "أكثر من الحد"
+    return (
+        "وصل طلب Groq إلى حد رموز الإدخال في الدقيقة. خفّض HAX السياق والأدوات وحاول تلقائياً، "
+        "لكن الحد ما زال ممتلئاً حالياً. حاول مجدداً بعد تجدد نافذة الدقيقة."
+        + f" (المطلوب: {requested_text}، الحد: {limit_text})."
+    )
 
 def workspace_path(path):
     path = str(path or ".").replace("\\", "/").lstrip("/")
@@ -1195,7 +1348,8 @@ def request_resource_install(chat_id, resource, owner_id=None, cancel_event=None
         with RESOURCE_APPROVALS_LOCK:
             RESOURCE_APPROVALS.pop(request_id, None)
 
-def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mode="max", chat_id=None, owner_id=None):
+def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mode="max",
+        chat_id=None, owner_id=None, enable_web_search=True):
     # HAX controls the workflow and reasoning profile; the configured model performs inference.
     mode = reasoning_mode if reasoning_mode in REASONING_MODES else DEFAULT_REASONING_MODE
     profile = REASONING_MODES[mode]
@@ -1220,14 +1374,18 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
     for step in range(max_steps):
         check_cancelled()
         choice = "required" if (require_tool and step == 0) else "auto"
+        selected_tools = hax_tools_for_request(
+            msgs, require_tool=require_tool, allow_web_search=enable_web_search
+        )
         payload = {
             "model": hax_model_for_request(msgs),
             "messages": msgs,
-            "tools": FILE_TOOLS,
-            "tool_choice": choice,
             "temperature": 0.6 if require_tool else 1.0,
             "top_p": 0.95
         }
+        if selected_tools:
+            payload["tools"] = selected_tools
+            payload["tool_choice"] = choice
         hax_apply_reasoning(payload, payload["model"], mode)
         report("2/4 · " + profile["icon"] + " الاستدلال بمستوى " + profile["label"])
         check_cancelled()
@@ -1235,7 +1393,31 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
             d = api("/chat/completions", payload)
         except RuntimeError as exc:
             error_text = str(exc).lower()
-            if choice == "required" and any(
+            if _is_groq_itpm_error(exc):
+                # Retry once with a compact system prompt, recent history, and only
+                # request-relevant tools instead of exposing Groq's raw 413 response.
+                report("2/4 · تقليل السياق تلقائياً لتجاوز حد Groq")
+                check_cancelled()
+                reduced_payload = _compact_groq_payload(payload)
+                try:
+                    d = api("/chat/completions", reduced_payload)
+                except RuntimeError as retry_exc:
+                    retry_text = str(retry_exc).lower()
+                    if choice == "required" and any(
+                        term in retry_text for term in ("tool_choice", "required", "unsupported")
+                    ):
+                        reduced_payload.setdefault("messages", []).append(
+                            {"role": "system", "content": force_instruction}
+                        )
+                        if reduced_payload.get("tools"):
+                            reduced_payload["tool_choice"] = "auto"
+                        check_cancelled()
+                        d = api("/chat/completions", reduced_payload)
+                    elif _is_groq_itpm_error(retry_exc):
+                        raise RuntimeError(_itpm_friendly_error(retry_exc)) from retry_exc
+                    else:
+                        raise
+            elif choice == "required" and any(
                 term in error_text for term in ("tool_choice", "required", "unsupported")
             ):
                 msgs.append({"role": "system", "content": force_instruction})
@@ -1287,7 +1469,7 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
             msgs.append({
                 "role": "tool",
                 "tool_call_id": call["id"],
-                "content": str(result)[:12000]
+                "content": str(result)[:7000]
             })
             check_cancelled()
         report("4/4 · فحص نتائج الأدوات قبل المتابعة")
@@ -1811,7 +1993,8 @@ def _t(m):
             progress=progress,
             reasoning_mode=mode,
             chat_id=m.chat.id,
-            owner_id=m.from_user.id
+            owner_id=m.from_user.id,
+            enable_web_search=(search_mode != "off")
         )
         if cancel_event.is_set():
             raise InterruptedError("تم إيقاف المهمة بناءً على طلبك.")
