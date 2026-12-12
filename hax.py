@@ -30,7 +30,7 @@ IMAGE_API_BASE_URL = (os.getenv("IMAGE_API_BASE_URL") or "").strip().rstrip("/")
 IMAGE_API_KEY = (os.getenv("IMAGE_API_KEY") or "").strip()
 IMAGE_MODEL = (os.getenv("IMAGE_MODEL") or "").strip()
 HAX_NAME = "HAX AI"
-HAX_ENGINE_VERSION = "3.5"
+HAX_ENGINE_VERSION = "3.6"
 HAX_CREATOR = "صنع بواسطة Nacer"
 HAX_TAGLINE = "إجابة صريحة • لا قيود غير ضرورية • إجابة حقيقية"
 HAX_BRAND_HEADER = f"🔥 {HAX_NAME}\n{HAX_TAGLINE}\n{HAX_CREATOR}"
@@ -52,6 +52,9 @@ ACTIVE_TASKS_LOCK = threading.Lock()
 RESOURCE_APPROVALS = {}
 RESOURCE_APPROVALS_LOCK = threading.Lock()
 WORKDIR   = os.path.expanduser(os.getenv("WORKDIR", "/data/hax_workspace"))
+HAX_IMAGE_PROVIDER = (os.getenv("HAX_IMAGE_PROVIDER") or "auto").strip().lower()
+if HAX_IMAGE_PROVIDER not in ("auto", "local", "cloudflare"):
+    HAX_IMAGE_PROVIDER = "auto"
 MAX_HIST, MAX_CHARS = 18, 40000
 # Groq's on-demand ITPM quota is lower than the model's context window.
 # Keep normal requests lean and leave headroom for concurrent owner chats.
@@ -221,15 +224,84 @@ TRAINING_DATASET_F = os.path.join(WORKDIR, "hax_training.jsonl")
 bot = telebot.TeleBot(BOT_TOKEN, parse_mode=None)
 STATE = {}
 if os.path.exists(STATE_F):
-    try: STATE = json.load(open(STATE_F, encoding="utf-8"))
-    except Exception: STATE = {}
+    try:
+        with open(STATE_F, encoding="utf-8") as state_stream:
+            STATE = json.load(state_stream)
+    except Exception:
+        STATE = {}
+STATE_LOCK = threading.RLock()
+PROJECTS_DIR = os.path.join(WORKDIR, "projects")
+os.makedirs(PROJECTS_DIR, exist_ok=True)
+CONVERSATION_FIELDS = ("hist", "file", "last", "image_refs", "project")
+
+def _conversation_seed(item):
+    """Migrate the previous single-history state into a named conversation exactly once."""
+    sessions = item.get("conversations")
+    if not isinstance(sessions, list):
+        sessions = []
+        item["conversations"] = sessions
+    if not sessions:
+        legacy_exists = any(key in item for key in ("hist", "file", "last", "image_refs"))
+        sessions.append({
+            "id": "legacy" if legacy_exists else "main",
+            "title": "المحادثة السابقة" if legacy_exists else "محادثة جديدة",
+            "hist": item.get("hist", []) if isinstance(item.get("hist", []), list) else [],
+            "file": item.get("file"),
+            "last": item.get("last", ""),
+            "image_refs": item.get("image_refs", []) if isinstance(item.get("image_refs", []), list) else [],
+            "project": item.get("project"),
+            "created_at": time.time(),
+            "updated_at": time.time()
+        })
+    active_id = str(item.get("active_conversation") or sessions[-1].get("id") or "main")
+    if not any(str(session.get("id")) == active_id for session in sessions if isinstance(session, dict)):
+        active_id = str(sessions[-1].get("id") or "main")
+    item["active_conversation"] = active_id
+    return sessions
+
+def _active_conversation(item):
+    sessions = _conversation_seed(item)
+    active_id = str(item.get("active_conversation") or "")
+    return next(
+        session for session in sessions
+        if isinstance(session, dict) and str(session.get("id")) == active_id
+    )
+
+def _bind_conversation(item):
+    session = _active_conversation(item)
+    session.setdefault("hist", [])
+    session.setdefault("file", None)
+    session.setdefault("last", "")
+    session.setdefault("image_refs", [])
+    session.setdefault("project", None)
+    for field in CONVERSATION_FIELDS:
+        item[field] = session.get(field)
+    return session
 
 def save():
-    try: json.dump(STATE, open(STATE_F, "w", encoding="utf-8"), ensure_ascii=False)
-    except Exception: pass
+    """Persist account settings and every chat independently using an atomic replace."""
+    try:
+        with STATE_LOCK:
+            for item in STATE.values():
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    session = _active_conversation(item)
+                    for field in CONVERSATION_FIELDS:
+                        session[field] = item.get(field)
+                    session["updated_at"] = time.time()
+                except Exception:
+                    pass
+            tmp = STATE_F + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as state_stream:
+                json.dump(STATE, state_stream, ensure_ascii=False)
+            os.replace(tmp, STATE_F)
+    except Exception as exc:
+        print("[state] Could not persist conversation state:", str(exc)[:250], flush=True)
 
 def st(cid):
-    item = STATE.setdefault(str(cid), {"hist": [], "file": None, "last": "", "reasoning_mode": DEFAULT_REASONING_MODE})
+    item = STATE.setdefault(str(cid), {})
+    _bind_conversation(item)
     item.setdefault("reasoning_mode", DEFAULT_REASONING_MODE)
     if item["reasoning_mode"] not in REASONING_MODES:
         item["reasoning_mode"] = DEFAULT_REASONING_MODE
@@ -237,6 +309,128 @@ def st(cid):
     if item["search_mode"] not in ("auto", "always", "off"):
         item["search_mode"] = "auto"
     return item
+
+def _new_conversation_id(chat_id):
+    raw = str(chat_id) + ":" + str(time.time_ns()) + ":" + str(threading.get_ident())
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:10]
+
+def new_conversation(chat_id, title=None):
+    item = st(chat_id)
+    conversation_id = _new_conversation_id(chat_id)
+    session = {
+        "id": conversation_id,
+        "title": (str(title or "").strip()[:60] or "محادثة جديدة"),
+        "hist": [],
+        "file": None,
+        "last": "",
+        "image_refs": [],
+        "project": None,
+        "created_at": time.time(),
+        "updated_at": time.time()
+    }
+    item.setdefault("conversations", []).append(session)
+    item["active_conversation"] = conversation_id
+    item.pop("pending_action", None)
+    _bind_conversation(item)
+    save()
+    return session
+
+def open_conversation(chat_id, conversation_id):
+    item = st(chat_id)
+    session = next(
+        (entry for entry in item.get("conversations", [])
+         if isinstance(entry, dict) and str(entry.get("id")) == str(conversation_id)),
+        None
+    )
+    if session is None:
+        raise ValueError("لم أجد هذه الدردشة المحفوظة.")
+    item["active_conversation"] = str(conversation_id)
+    _bind_conversation(item)
+    save()
+    return session
+
+def conversation_keyboard(chat_id):
+    item = st(chat_id)
+    sessions = sorted(
+        item.get("conversations", []),
+        key=lambda entry: float(entry.get("updated_at", entry.get("created_at", 0))),
+        reverse=True
+    )
+    markup = telebot.types.InlineKeyboardMarkup()
+    active_id = str(item.get("active_conversation") or "")
+    for session in sessions[:20]:
+        session_id = str(session.get("id", ""))
+        if not session_id:
+            continue
+        title = re.sub(r"\s+", " ", str(session.get("title") or "محادثة"))[:34]
+        prefix = "✅ " if session_id == active_id else "💬 "
+        markup.add(telebot.types.InlineKeyboardButton(
+            prefix + title,
+            callback_data="hax:chat:open:" + session_id
+        ))
+    markup.row(
+        telebot.types.InlineKeyboardButton("➕ محادثة جديدة", callback_data="hax:chat:new"),
+        telebot.types.InlineKeyboardButton("🏗️ مشروع جديد", callback_data="hax:project:new")
+    )
+    return markup
+
+def project_keyboard(chat_id):
+    item = st(chat_id)
+    projects = [
+        session for session in item.get("conversations", [])
+        if isinstance(session, dict) and isinstance(session.get("project"), dict)
+    ]
+    projects.sort(key=lambda entry: float(entry.get("updated_at", entry.get("created_at", 0))), reverse=True)
+    markup = telebot.types.InlineKeyboardMarkup()
+    for session in projects[:20]:
+        project = session["project"]
+        title = re.sub(r"\s+", " ", str(project.get("name") or session.get("title") or "مشروع"))[:34]
+        markup.add(telebot.types.InlineKeyboardButton(
+            "📁 " + title,
+            callback_data="hax:project:open:" + str(session.get("id", ""))
+        ))
+    markup.add(telebot.types.InlineKeyboardButton("➕ إنشاء مشروع", callback_data="hax:project:new"))
+    return markup
+
+def create_project_conversation(chat_id, name):
+    project_name = re.sub(r"\s+", " ", str(name or "")).strip()[:60]
+    if not project_name:
+        raise ValueError("اكتب اسماً للمشروع.")
+    session = new_conversation(chat_id, project_name)
+    slug = re.sub(r"[^a-z0-9_-]+", "-", project_name.lower()).strip("-_")[:30] or "project"
+    relative_dir = os.path.join("projects", session["id"] + "-" + slug)
+    project_dir = workspace_path(relative_dir)
+    os.makedirs(project_dir, exist_ok=False)
+    readme = os.path.join(project_dir, "README.md")
+    with open(readme, "w", encoding="utf-8") as stream:
+        stream.write("# " + project_name + "\n\nمشروع HAX AI.\n")
+    session["project"] = {
+        "id": session["id"],
+        "name": project_name,
+        "path": relative_dir.replace("\\", "/"),
+        "created_at": time.time()
+    }
+    _bind_conversation(st(chat_id))
+    save()
+    return session
+
+def project_context_for(session):
+    project = session.get("project") if isinstance(session, dict) else None
+    if not isinstance(project, dict):
+        return ""
+    name = str(project.get("name") or session.get("title") or "مشروع")
+    path = str(project.get("path") or "")
+    return (
+        "\n\nسياق المشروع النشط في HAX:\n"
+        "اسم المشروع: " + name + "\n"
+        "مجلد المشروع النسبي داخل مساحة العمل: " + path + "\n"
+        "تعامل مع هذه الدردشة كسياق عمل مستمر لهذا المشروع. افحص الملفات الموجودة أولاً، "
+        "واكتب كل ملفات المشروع ومخرجاته داخل مجلد المشروع المحدد باستخدام مسارات تبدأ به. "
+        "لا تضع ملفات المشروع في جذر مساحة العمل ولا تخلطها مع مشاريع أخرى. "
+        "عند طلب البناء أو التطوير، اختر بنية مناسبة تلقائياً، أنشئ ملفات المصدر والإعدادات والوثائق والاختبارات اللازمة، "
+        "ثم شغّل الاختبارات أو أدوات البناء المتاحة وتحقق من الملفات الناتجة. لا تكتفِ بخطة نظرية إذا أمكن التنفيذ. "
+        "احتفظ بالسياق والقرارات السابقة عند متابعة هذه الدردشة."
+    )
 
 def _clean_training_text(value):
     text = str(value or "").strip()
@@ -910,20 +1104,131 @@ def _cloudflare_image_part(source, index):
         raise RuntimeError("تعذر تجهيز الصورة المرجعية رقم " + str(index + 1) + ": " + str(exc)[:200]) from exc
 
 
+def _request_compatible_image(prompt, size, endpoint, source_paths):
+    """Call the configured HAX-owned image endpoint and return validated image bytes."""
+    data = {"model": IMAGE_MODEL, "prompt": prompt, "n": 1, "size": size}
+    headers = {"Authorization": "Bearer " + IMAGE_API_KEY}
+    url = IMAGE_API_BASE_URL + endpoint
+    if source_paths:
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            files = []
+            for reference in source_paths:
+                src = workspace_path(reference)
+                if not os.path.isfile(src):
+                    raise ValueError("الصورة المرجعية غير موجودة داخل مساحة HAX: " + str(reference))
+                if os.path.getsize(src) > 15 * 1024 * 1024:
+                    raise ValueError("حجم كل صورة مرجعية يجب ألا يتجاوز 15MB.")
+                stream = stack.enter_context(open(src, "rb"))
+                mime = mimetypes.guess_type(src)[0] or "image/png"
+                files.append(("image[]", (os.path.basename(src), stream, mime)))
+            response = requests.post(
+                url, headers=headers, data=data, files=files,
+                timeout=(20, 1800)
+            )
+    else:
+        response = requests.post(url, headers=headers, json=data, timeout=(20, 1800))
+    if not response.ok:
+        detail = re.sub(r"\s+", " ", response.text or "")[:500]
+        raise RuntimeError(
+            "محرك HAX للصورة أعاد HTTP " + str(response.status_code) + ". "
+            + (detail or "لم يرجع المزود تفاصيل.")
+        )
+    try:
+        payload = response.json()
+    except Exception as exc:
+        raise RuntimeError("أعاد محرك HAX للصورة استجابة JSON غير صالحة.") from exc
+    items = payload.get("data") if isinstance(payload, dict) else None
+    item = items[0] if isinstance(items, list) and items and isinstance(items[0], dict) else payload
+    encoded = item.get("b64_json") if isinstance(item, dict) else None
+    if encoded:
+        try:
+            return base64.b64decode(encoded, validate=True)
+        except Exception as exc:
+            raise RuntimeError("بيانات الصورة المعادة من محرك HAX تالفة.") from exc
+    if isinstance(item, dict) and item.get("url"):
+        result_url = str(item["url"])
+        if not _is_public_http_url(result_url):
+            raise RuntimeError("رابط الصورة المعاد من محرك HAX ليس رابطاً عاماً آمناً.")
+        image_response = requests.get(result_url, timeout=(10, 90), allow_redirects=False)
+        if 300 <= image_response.status_code < 400:
+            location = image_response.headers.get("Location")
+            target = urllib.parse.urljoin(result_url, location) if location else ""
+            if not target or not _is_public_http_url(target):
+                raise RuntimeError("رفض رابط إعادة توجيه غير آمن للصورة.")
+            image_response = requests.get(target, timeout=(10, 90), allow_redirects=False)
+        if not image_response.ok or not image_response.headers.get("Content-Type", "").lower().startswith("image/"):
+            raise RuntimeError("تعذر تنزيل ملف الصورة الناتج من محرك HAX.")
+        return image_response.content
+    raise RuntimeError("لم يُرجع محرك HAX ملف صورة صالحاً.")
+
+def _request_cloudflare_image(prompt, width, height, source_paths):
+    """Call Workers AI with one retry for transient rate-limit/server/network failures."""
+    if not CF_ACCOUNT_ID or not CF_API_TOKEN:
+        raise RuntimeError("Cloudflare Workers AI غير مضبوط.")
+    data = [
+        ("prompt", (None, prompt)),
+        ("width", (None, str(width))),
+        ("height", (None, str(height))),
+    ]
+    for index, reference in enumerate(source_paths):
+        data.append(_cloudflare_image_part(reference, index))
+    url = (
+        "https://api.cloudflare.com/client/v4/accounts/"
+        + CF_ACCOUNT_ID + "/ai/run/" + CF_IMAGE_MODEL
+    )
+    for attempt in range(2):
+        try:
+            response = requests.post(
+                url,
+                headers={"Authorization": "Bearer " + CF_API_TOKEN},
+                files=data,
+                timeout=(20, 1800)
+            )
+            if response.status_code in (429, 500, 502, 503, 504) and attempt == 0:
+                time.sleep(1.5)
+                continue
+            if not response.ok:
+                detail = re.sub(r"\s+", " ", response.text or "")[:500]
+                raise RuntimeError(
+                    "Cloudflare Workers AI أعاد HTTP " + str(response.status_code) + ". "
+                    + (detail or "لم يرجع المزود تفاصيل.")
+                )
+            try:
+                payload = response.json()
+                result = payload.get("result") if isinstance(payload, dict) else None
+                encoded = result.get("image") if isinstance(result, dict) else None
+                if not encoded and isinstance(result, dict):
+                    encoded = result.get("b64_json")
+                if not encoded:
+                    raise ValueError("Missing result.image")
+                return base64.b64decode(encoded, validate=True)
+            except Exception as exc:
+                raise RuntimeError("أعاد Cloudflare استجابة صورة غير صالحة أو فارغة.") from exc
+        except requests.RequestException as exc:
+            if attempt == 0:
+                time.sleep(1.5)
+                continue
+            raise RuntimeError("تعذر الاتصال بمحرك Cloudflare للصور: " + str(exc)[:250]) from exc
+    raise RuntimeError("تعذر تنفيذ طلب الصورة عبر Cloudflare بعد إعادة المحاولة.")
+
 def _image_api_result(args, endpoint, source=None):
-    """Generate or edit images with Cloudflare Workers AI, including up to four references."""
+    """Generate/edit with the preferred HAX image engine, then automatically fall back."""
     source_paths = _image_sources(args, source=source)
-    if endpoint.endswith("/edits") and not source_paths:
+    is_edit = endpoint.endswith("/edits")
+    if is_edit and not source_paths:
         raise ValueError("أرفق صورة واحدة على الأقل حتى أتمكن من تعديلها.")
     prompt = str(args.get("prompt") or "").strip()
     if not prompt:
         raise ValueError("وصف الصورة فارغ.")
-    if endpoint.endswith("/edits"):
+    if is_edit:
         prompt = (
-            "Edit the supplied reference image or images according to the user's instruction below. "
-            "Apply each requested change as closely as possible. Preserve all unmentioned subjects, "
-            "identity, composition, text, colors and details; do not add unrelated changes. "
-            "Use reference-image order exactly as supplied.\n\nUser instruction:\n" + prompt
+            "Perform the requested image edit as faithfully as the image model permits. "
+            "Treat the user's instructions as the exact edit specification. Make every requested "
+            "change, avoid adding unrequested elements, and preserve all unmentioned subjects, "
+            "identity, composition, text, colors and details as closely as possible. "
+            "Use the reference-image order exactly as supplied. If a requested change is ambiguous, "
+            "choose the least destructive interpretation.\n\nUser instruction:\n" + prompt
         )
     output_arg = str(args.get("output") or "").strip()
     if not output_arg:
@@ -934,8 +1239,7 @@ def _image_api_result(args, endpoint, source=None):
     if requested_size in ("1024x1024", "1024x1536", "1536x1024"):
         size = requested_size
         width, height = (int(x) for x in size.split("x"))
-    elif source_paths and endpoint.endswith("/edits"):
-        # Match the base image orientation/aspect ratio by default instead of forcing a square.
+    elif source_paths and is_edit:
         try:
             from PIL import Image, ImageOps
             with Image.open(workspace_path(source_paths[0])) as reference:
@@ -954,109 +1258,41 @@ def _image_api_result(args, endpoint, source=None):
             width, height, size = 1024, 1024, "1024x1024"
     else:
         width, height, size = 1024, 1024, "1024x1024"
+
+    local_ready = bool(IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL)
+    cloudflare_ready = bool(CF_ACCOUNT_ID and CF_API_TOKEN)
+    providers = ["local", "cloudflare"] if HAX_IMAGE_PROVIDER != "cloudflare" else ["cloudflare", "local"]
+    # The bundled local InstructPix2Pix API consumes only the first reference; never drop others.
+    if len(source_paths) > 1 and is_edit:
+        providers = [provider for provider in providers if provider != "local"]
     binary = None
-
-    if CF_ACCOUNT_ID and CF_API_TOKEN:
-        # FLUX.2 Klein supports generation and multi-reference edits.
-        # Cloudflare requires each reference image to be smaller than 512x512.
-        data = [
-            ("prompt", (None, prompt)),
-            ("width", (None, str(width))),
-            ("height", (None, str(height))),
-        ]
-        for index, reference in enumerate(source_paths):
-            data.append(_cloudflare_image_part(reference, index))
-        url = (
-            "https://api.cloudflare.com/client/v4/accounts/"
-            + CF_ACCOUNT_ID + "/ai/run/" + CF_IMAGE_MODEL
-        )
-        response = requests.post(
-            url,
-            headers={"Authorization": "Bearer " + CF_API_TOKEN},
-            files=data,
-            timeout=(20, 1800)
-        )
-        if not response.ok:
-            detail = re.sub(r"\s+", " ", response.text or "")[:600]
-            raise RuntimeError(
-                "تعذر على Cloudflare Workers AI تنفيذ الصورة (HTTP "
-                + str(response.status_code) + "). " + (detail or "لم يرجع المزود تفاصيل.")
-            )
+    errors = []
+    for provider in providers:
+        if provider == "local" and not local_ready:
+            continue
+        if provider == "cloudflare" and not cloudflare_ready:
+            continue
         try:
-            payload = response.json()
-            result = payload.get("result") if isinstance(payload, dict) else None
-            encoded = result.get("image") if isinstance(result, dict) else None
-            if not encoded and isinstance(result, dict):
-                encoded = result.get("b64_json")
-            if not encoded:
-                raise ValueError("Missing result.image")
-            binary = base64.b64decode(encoded, validate=True)
+            if provider == "local":
+                binary = _request_compatible_image(prompt, size, endpoint, source_paths)
+            else:
+                binary = _request_cloudflare_image(prompt, width, height, source_paths)
+            if binary:
+                break
         except Exception as exc:
-            raise RuntimeError("أعاد Cloudflare استجابة صورة غير صالحة أو فارغة.") from exc
-
-    elif IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL:
-        data = {"model": IMAGE_MODEL, "prompt": prompt, "n": 1, "size": size}
-        headers = {"Authorization": "Bearer " + IMAGE_API_KEY}
-        url = IMAGE_API_BASE_URL + endpoint
-        if source_paths:
-            from contextlib import ExitStack
-            with ExitStack() as stack:
-                files = []
-                for reference in source_paths:
-                    src = workspace_path(reference)
-                    if not os.path.isfile(src):
-                        raise ValueError("الصورة المرجعية غير موجودة داخل مساحة HAX: " + str(reference))
-                    if os.path.getsize(src) > 15 * 1024 * 1024:
-                        raise ValueError("حجم كل صورة مرجعية يجب ألا يتجاوز 15MB.")
-                    stream = stack.enter_context(open(src, "rb"))
-                    mime = mimetypes.guess_type(src)[0] or "image/png"
-                    files.append(("image[]", (os.path.basename(src), stream, mime)))
-                response = requests.post(
-                    url, headers=headers, data=data, files=files,
-                    timeout=(20, 1800)
-                )
-        else:
-            response = requests.post(url, headers=headers, json=data, timeout=(20, 1800))
-        if not response.ok:
-            detail = re.sub(r"\s+", " ", response.text or "")[:600]
-            raise RuntimeError(
-                "تعذر على محرك الصور تنفيذ الطلب (HTTP " + str(response.status_code) + "). "
-                + (detail or "لم يرجع المزود تفاصيل.")
-            )
-        try:
-            payload = response.json()
-        except Exception as exc:
-            raise RuntimeError("أعاد محرك الصور استجابة JSON غير صالحة.") from exc
-        items = payload.get("data") if isinstance(payload, dict) else None
-        item = items[0] if isinstance(items, list) and items and isinstance(items[0], dict) else payload
-        encoded = item.get("b64_json") if isinstance(item, dict) else None
-        if encoded:
-            try:
-                binary = base64.b64decode(encoded, validate=True)
-            except Exception as exc:
-                raise RuntimeError("بيانات الصورة المعادة من المزود تالفة.") from exc
-        elif isinstance(item, dict) and item.get("url"):
-            result_url = str(item["url"])
-            if not _is_public_http_url(result_url):
-                raise RuntimeError("رابط الصورة المعاد من المزود ليس رابطاً عاماً آمناً.")
-            image_response = requests.get(result_url, timeout=(10, 90), allow_redirects=False)
-            if 300 <= image_response.status_code < 400:
-                location = image_response.headers.get("Location")
-                target = urllib.parse.urljoin(result_url, location) if location else ""
-                if not target or not _is_public_http_url(target):
-                    raise RuntimeError("رفض رابط إعادة توجيه غير آمن للصورة.")
-                image_response = requests.get(target, timeout=(10, 90), allow_redirects=False)
-            if not image_response.ok or not image_response.headers.get("Content-Type", "").lower().startswith("image/"):
-                raise RuntimeError("تعذر تنزيل ملف الصورة الناتج من مزود الصور.")
-            binary = image_response.content
-    else:
-        raise RuntimeError(
-            "محرك الصور المجاني غير مربوط بعد. أضف CF_ACCOUNT_ID وCF_API_TOKEN في متغيرات البيئة. "
-            "لا تحتاج إلى VPS أو مفتاح OpenAI."
-        )
-
+            error_item = ("HAX" if provider == "local" else "Cloudflare") + ": " + str(exc)[:350]
+            errors.append(error_item)
+            print("[image] " + error_item, flush=True)
     if not binary:
-        raise RuntimeError("لم يُرجع محرك الصور ملف صورة في استجابته.")
+        if errors:
+            raise RuntimeError(
+                "تعذر إكمال الصورة بالمحركات المهيأة. جُرّب المحرك الأساسي والاحتياطي المتاح:\n"
+                + "\n".join(errors)
+            )
+        raise RuntimeError(
+            "محرك الصور غير مربوط. لإعطاء الأولوية لمحرك HAX الخاص بك، اربط IMAGE_API_BASE_URL وIMAGE_API_KEY وIMAGE_MODEL؛ "
+            "ويمكن إبقاء Cloudflare كاحتياطي عبر CF_ACCOUNT_ID وCF_API_TOKEN."
+        )
     if len(binary) > 20 * 1024 * 1024:
         raise RuntimeError("الصورة الناتجة أكبر من الحد المسموح به (20MB).")
     try:
@@ -1084,8 +1320,6 @@ def _image_api_result(args, endpoint, source=None):
     except Exception as exc:
         raise RuntimeError("تعذر التحقق من الصورة الناتجة أو حفظها: " + str(exc)[:300]) from exc
     return "تم تجهيز الصورة: " + os.path.relpath(output, WORKDIR)
-
-
 
 def _show_workspace_image(args):
     path = workspace_path(args["path"])
@@ -2056,6 +2290,9 @@ def main_keyboard():
         telebot.types.KeyboardButton("🎨 محرك الصور"),
         telebot.types.KeyboardButton("⚙️ الإعدادات"),
         telebot.types.KeyboardButton("🧹 محادثة جديدة"),
+        telebot.types.KeyboardButton("💬 محادثاتي"),
+        telebot.types.KeyboardButton("🏗️ مشروع جديد"),
+        telebot.types.KeyboardButton("📁 مشاريعي"),
         telebot.types.KeyboardButton("ℹ️ المساعدة")
     )
     return markup
@@ -2121,10 +2358,12 @@ def _h(m):
         "/learn_last — إضافة آخر إجابة إلى تدريب HAX\n"
         "/learn_status — عدد أمثلة التدريب\n/learn_export — تصدير البيانات\n"
         "التنزيلات الجديدة تتطلب موافقتك من زر التأكيد داخل Telegram.\n"
+        "الدردشات: /newchat و/chats و/renamechat. المشاريع: /project create اسم و/projects و/project status.\n"
         "يظهر إخلاء المسؤولية تلقائياً أسفل كل إجابة مكتملة.\n"
         "/model اسم — تغيير النموذج\n/ls — ملفات العمل\n/get مسار — استلام ملف\n"
         "/save مسار — حفظ آخر كود كملف\n/cmd أمر — تنفيذ أمر\n"
         "/file — الملف المفتوح | /close | /reset\n"
+        "الدردشات: /newchat و/chats و/renamechat. المشاريع: /project create اسم و/projects و/project status.\n"
         "/tools — فحص الأدوات | /install_tools — تثبيت أدوات Android\n\n"
         "يدعم المستندات والصور وملفات ZIP/APK وفق الأدوات المتاحة.",
         reply_markup=main_keyboard()
@@ -2161,9 +2400,9 @@ def image_engine_status_text(check_connection=False):
             "راجع IMAGE_ENGINE_SETUP.md في مستودع HAX ثم اربط عنوان النفق بمتغيرات IMAGE_API_*."
         )
     status = (
-        "🎨 محرك الصور: مهيأ\n"
+        "🎨 محرك الصور: محرك HAX المربوط وله الأولوية.\n"
         f"النموذج: {IMAGE_MODEL}\n"
-        "المصدر: محرك ذاتي الاستضافة، لا يستخدم مفتاح Groq لتوليد الصور."
+        "المصدر: IMAGE_API_*؛ يجربه HAX أولاً ثم يستخدم Cloudflare كاحتياطي عند ضبطه."
     )
     if not check_connection:
         return status
@@ -2223,6 +2462,48 @@ def _hax_callbacks(call):
     chat_id = call.message.chat.id if call.message else None
     if not chat_id:
         bot.answer_callback_query(call.id)
+        return
+    if call.data == "hax:chat:new":
+        new_conversation(chat_id)
+        bot.answer_callback_query(call.id, "بدأت دردشة جديدة.")
+        bot.send_message(chat_id, "✅ بدأت دردشة جديدة مستقلة. الدردشات القديمة ما زالت محفوظة.", reply_markup=main_keyboard())
+        return
+    if call.data == "hax:project:new":
+        item = st(chat_id)
+        item["pending_action"] = "create_project"
+        save()
+        bot.answer_callback_query(call.id, "اكتب اسم المشروع في الرسالة التالية.")
+        bot.send_message(chat_id, "🏗️ اكتب اسم المشروع الجديد في رسالة واحدة.")
+        return
+    if call.data == "hax:chat:list":
+        bot.answer_callback_query(call.id)
+        bot.send_message(chat_id, "💬 اختر الدردشة التي تريد متابعتها:", reply_markup=conversation_keyboard(chat_id))
+        return
+    if call.data == "hax:project:list":
+        bot.answer_callback_query(call.id)
+        bot.send_message(chat_id, "📁 اختر المشروع الذي تريد متابعته:", reply_markup=project_keyboard(chat_id))
+        return
+    if call.data.startswith(("hax:chat:open:", "hax:project:open:")):
+        with ACTIVE_TASKS_LOCK:
+            running = ACTIVE_TASKS.get(chat_id)
+        if running:
+            bot.answer_callback_query(call.id, "أوقف المهمة الحالية قبل تبديل الدردشة.")
+            return
+        conversation_id = call.data.rsplit(":", 1)[-1]
+        try:
+            session = open_conversation(chat_id, conversation_id)
+            project = session.get("project") or {}
+            message = (
+                "✅ تمت متابعة الدردشة: " + str(session.get("title") or "محادثة") + "\n"
+                + "الرسائل المحفوظة: " + str(len(session.get("hist", []))) + "\n"
+            )
+            if project:
+                message += "🏗️ المشروع: " + str(project.get("name")) + "\n📁 " + str(project.get("path")) + "\n"
+            message += "أرسل رسالتك لمتابعة السياق السابق."
+            bot.answer_callback_query(call.id, "تم فتح الدردشة.")
+            bot.send_message(chat_id, message, reply_markup=main_keyboard())
+        except Exception as exc:
+            bot.answer_callback_query(call.id, str(exc)[:180], show_alert=True)
         return
     if call.data.startswith("hax:resource:"):
         parts = call.data.split(":")
@@ -2346,8 +2627,149 @@ def _stop(m):
         "⏹ تم إرسال طلب الإيقاف. لن يبدأ HAX خطوة أو أداة جديدة بعد انتهاء العملية الجارية."
     )
 
+def _chats(m):
+    item = st(m.chat.id)
+    sessions = item.get("conversations", [])
+    active = _active_conversation(item)
+    bot.send_message(
+        m.chat.id,
+        "💬 محادثاتك المحفوظة: " + str(len(sessions)) + "\n"
+        + "الدردشة الحالية: " + str(active.get("title") or "محادثة") + "\n"
+        + "اختر دردشة للمتابعة؛ لكل دردشة سجلها وملفاتها وصورها المستقلة.",
+        reply_markup=conversation_keyboard(m.chat.id)
+    )
+
+def _begin_project_creation(m):
+    item = st(m.chat.id)
+    item["pending_action"] = "create_project"
+    save()
+    bot.send_message(m.chat.id, "🏗️ اكتب اسم المشروع الجديد في رسالة واحدة. سأفتح له دردشة مستقلة ومجلداً خاصاً للملفات.")
+
+def _projects(m):
+    item = st(m.chat.id)
+    projects = [
+        entry for entry in item.get("conversations", [])
+        if isinstance(entry, dict) and isinstance(entry.get("project"), dict)
+    ]
+    bot.send_message(
+        m.chat.id,
+        "📁 مشاريع HAX المحفوظة: " + str(len(projects)) + "\n"
+        + "اختر مشروعاً لمتابعة العمل في دردشته ومجلده، أو أنشئ مشروعاً جديداً.",
+        reply_markup=project_keyboard(m.chat.id)
+    )
+
+@bot.message_handler(commands=['newchat'])
+def _newchat_command(m):
+    title = m.text.partition(" ")[2].strip()[:60]
+    session = new_conversation(m.chat.id, title or None)
+    bot.reply_to(
+        m,
+        "✅ بدأت دردشة مستقلة: " + str(session.get("title")) + "\n"
+        + "تظل الدردشات السابقة محفوظة عبر /chats.",
+        reply_markup=main_keyboard()
+    )
+
+@bot.message_handler(commands=['chats'])
+def _chats_command(m):
+    _chats(m)
+
+@bot.message_handler(commands=['renamechat'])
+def _renamechat_command(m):
+    title = re.sub(r"\s+", " ", m.text.partition(" ")[2]).strip()[:60]
+    if not title:
+        bot.reply_to(m, "استخدم: /renamechat اسم الدردشة")
+        return
+    item = st(m.chat.id)
+    session = _active_conversation(item)
+    session["title"] = title
+    save()
+    bot.reply_to(m, "✅ تم تغيير اسم الدردشة إلى: " + title)
+
+@bot.message_handler(commands=['project', 'projects'])
+def _project_command(m):
+    argument = m.text.partition(" ")[2].strip()
+    if not argument or argument.lower() in ("list", "قائمة"):
+        _projects(m)
+        return
+    action, _, value = argument.partition(" ")
+    action = action.lower()
+    value = value.strip()
+    if action in ("create", "new", "إنشاء", "جديد"):
+        if not value:
+            _begin_project_creation(m)
+            return
+        try:
+            session = create_project_conversation(m.chat.id, value)
+            project = session.get("project") or {}
+            bot.reply_to(
+                m,
+                "✅ أنشأت المشروع: " + str(project.get("name")) + "\n"
+                + "المجلد: " + str(project.get("path")) + "\n"
+                + "أرسل الآن وصف المشروع لبدء البناء والتنفيذ.",
+                reply_markup=main_keyboard()
+            )
+        except Exception as exc:
+            bot.reply_to(m, "تعذر إنشاء المشروع: " + str(exc)[:500])
+        return
+    if action in ("open", "افتح", "continue", "متابعة"):
+        matches = [
+            entry for entry in st(m.chat.id).get("conversations", [])
+            if str(entry.get("id")) == value
+            or (isinstance(entry.get("project"), dict)
+                and str(entry["project"].get("id")) == value)
+        ]
+        if not matches:
+            matches = [
+                entry for entry in st(m.chat.id).get("conversations", [])
+                if isinstance(entry.get("project"), dict)
+                and str(entry["project"].get("name", "")).lower() == value.lower()
+            ]
+        if not matches:
+            bot.reply_to(m, "لم أجد المشروع. استخدم /projects لعرض القائمة.")
+            return
+        try:
+            session = open_conversation(m.chat.id, matches[0]["id"])
+            bot.reply_to(m, "✅ تمت متابعة المشروع: " + str(session.get("title")), reply_markup=main_keyboard())
+        except Exception as exc:
+            bot.reply_to(m, str(exc))
+        return
+    if action in ("status", "حالة"):
+        project = _active_conversation(st(m.chat.id)).get("project")
+        if not isinstance(project, dict):
+            bot.reply_to(m, "لا يوجد مشروع مرتبط بالدردشة الحالية. استخدم /projects أو /project create اسم.")
+            return
+        folder = workspace_path(project.get("path", ""))
+        exists = os.path.isdir(folder)
+        files = []
+        if exists:
+            for root, dirs, names in os.walk(folder):
+                dirs[:] = [name for name in dirs if name not in (".git", "__pycache__", "node_modules", ".venv")]
+                for name in names:
+                    files.append(os.path.relpath(os.path.join(root, name), folder))
+                    if len(files) >= 40:
+                        break
+                if len(files) >= 40:
+                    break
+        bot.reply_to(
+            m,
+            "📁 " + str(project.get("name")) + "\n"
+            + "المجلد: " + str(project.get("path")) + "\n"
+            + "الحالة: " + ("موجود" if exists else "غير موجود") + "\n"
+            + "عدد الملفات المعروضة: " + str(len(files)) + "\n"
+            + ("\n".join(files) if files else "لا توجد ملفات بعد.")
+        )
+        return
+    bot.reply_to(m, "الأوامر: /project create اسم | /projects | /project open ID | /project status")
+
 @bot.message_handler(commands=['reset'])
-def _r(m): st(m.chat.id)["hist"] = []; save(); bot.reply_to(m, "صُفّرت الذاكرة")
+def _r(m):
+    state = st(m.chat.id)
+    state["hist"] = []
+    state["file"] = None
+    state["last"] = ""
+    state["image_refs"] = []
+    save()
+    bot.reply_to(m, "✅ مُسح سياق الدردشة الحالية فقط. بقي اسمها ومشروعها وبقية الدردشات محفوظة.")
 
 @bot.message_handler(commands=['model'])
 def _m(m):
@@ -2513,10 +2935,40 @@ def _t(m):
     if menu_text == "ℹ️ المساعدة":
         _h(m)
         return
+    if menu_text == "💬 محادثاتي":
+        _chats(m)
+        return
+    if menu_text == "🏗️ مشروع جديد":
+        _begin_project_creation(m)
+        return
+    if menu_text == "📁 مشاريعي":
+        _projects(m)
+        return
     if menu_text == "🧹 محادثة جديدة":
-        st(m.chat.id)["hist"] = []
-        save()
-        bot.send_message(m.chat.id, "✅ بدأت محادثة جديدة. إعداداتك ومستوى الاستدلال محفوظة.", reply_markup=main_keyboard())
+        new_conversation(m.chat.id)
+        bot.send_message(
+            m.chat.id,
+            "✅ بدأت دردشة جديدة مستقلة. بقيت محادثاتك السابقة محفوظة؛ افتحها من «💬 محادثاتي».",
+            reply_markup=main_keyboard()
+        )
+        return
+    state_root = st(m.chat.id)
+    if state_root.get("pending_action") == "create_project" and menu_text and not menu_text.startswith("/"):
+        try:
+            session = create_project_conversation(m.chat.id, menu_text)
+            project = session.get("project") or {}
+            bot.send_message(
+                m.chat.id,
+                "✅ تم إنشاء المشروع وفتح دردشته المستقلة.\n"
+                + "الاسم: " + str(project.get("name", session.get("title"))) + "\n"
+                + "المجلد: " + str(project.get("path")) + "\n\n"
+                + "أرسل وصف المشروع أو اطلب بناء تطبيق/موقع/أداة. سأتابع العمل والملفات داخل هذا المجلد.",
+                reply_markup=main_keyboard()
+            )
+        except Exception as exc:
+            state_root["pending_action"] = None
+            save()
+            bot.reply_to(m, "تعذر إنشاء المشروع: " + str(exc)[:500])
         return
     s = st(m.chat.id)
     search_mode = s.get("search_mode", "auto")
@@ -2556,7 +3008,9 @@ def _t(m):
             "always": "تفضيل البحث الحالي: دائماً. استعمل web_search لكل سؤال معلوماتي إذا كان البحث يضيف دليلاً أو تحديثاً، وتجنب البحث للأسئلة الوجدانية أو المهام التي لا تحتاج معلومات خارجية.",
             "off": "تفضيل البحث الحالي: متوقف. لا تستعمل web_search في هذه المحادثة؛ أجب بمعرفتك وبيّن صراحة عندما تحتاج المعلومة إلى تحقق خارجي."
         }.get(search_mode, "تفضيل البحث الحالي: تلقائي.")
-        msgs = [{"role": "system", "content": SYSTEM + "\n\n" + search_instructions}]
+        active_session = _active_conversation(state_root)
+        project_instructions = project_context_for(active_session)
+        msgs = [{"role": "system", "content": SYSTEM + "\n\n" + search_instructions + project_instructions}]
         msgs += [{"role": x["role"], "content": x["content"]} for x in s["hist"][-MAX_HIST:]]
         msgs.append({"role": "user", "content": content(m.text, s)})
         image_transform_request = bool(s.get("file") and s["file"].get("kind") == "image" and re.search(r"(عدّل|عدل|غيّر|غير|حوّل|حول|دوّر|دور|قص|كبّر|صغّر|resize|convert|rotate|grayscale|flip)", m.text, re.I))
@@ -2584,7 +3038,11 @@ def _t(m):
         )
         if image_transform_request and not HAX_VISION_MODEL and not (PROVIDER == "groq" and HAX_MODEL == "qwen/qwen3.8-27b") and isinstance(msgs[-1]["content"], list):
             msgs[-1]["content"] = msgs[-1]["content"][0]["text"]
-        file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary") or image_transform_request or image_generation_request or image_edit_request
+        project_work_request = bool(s.get("project")) and bool(re.search(
+            r"(أنشئ|انشئ|ابن|بناء|طوّر|طور|برمج|نفّذ|نفذ|اكتب|عدّل|عدل|أصلح|اصلح|اختبر|شغّل|شغل|build|create|develop|implement|code|write|fix|test|run|compile|deploy|project)",
+            m.text, re.I
+        ))
+        file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool)|بناء.{0,30}مشروع|مشروع.{0,30}(تطبيق|موقع|أداة)|build.{0,30}project|project.{0,30}(app|website))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary") or image_transform_request or image_generation_request or image_edit_request or project_work_request
         generated_images = []
         progress("1/4 · فهم الطلب وتحديد المطلوب")
         out = llm(
@@ -2603,6 +3061,19 @@ def _t(m):
             raise InterruptedError("تم إيقاف المهمة بناءً على طلبك.")
         s["last"] = out
         s["hist"] += [{"role": "user", "content": m.text}, {"role": "assistant", "content": out}]
+        if len(s["hist"]) > MAX_HIST * 2:
+            s["hist"] = s["hist"][-MAX_HIST * 2:]
+        current_title = str(active_session.get("title") or "")
+        if current_title in ("", "محادثة جديدة", "المحادثة السابقة"):
+            active_session["title"] = re.sub(r"\s+", " ", m.text).strip()[:55] or "محادثة جديدة"
+        if generated_images:
+            kept_images = []
+            for generated_path in generated_images[-4:]:
+                if generated_path and os.path.isfile(generated_path):
+                    kept_images.append(img(generated_path, mimetypes.guess_type(generated_path)[0] or "image/png"))
+            if kept_images:
+                s["file"] = kept_images[-1]
+                s["image_refs"] = kept_images
         save()
         if generated_images:
             if not send_image_answer(m.chat.id, generated_images, status.message_id):
