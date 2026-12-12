@@ -21,7 +21,11 @@ API_KEY = (
 ).strip()
 # HAX owns orchestration, memory, tools, task flow and reasoning profiles.
 # The original MODEL environment variable remains a compatibility fallback for FadeHost.
-# Image output uses a separate OpenAI-compatible image service; Groq chat credentials are not image credentials.
+# Cloudflare Workers AI includes a limited daily free allowance; no VPS is required.
+CF_ACCOUNT_ID = (os.getenv("CF_ACCOUNT_ID") or "").strip()
+CF_API_TOKEN = (os.getenv("CF_API_TOKEN") or "").strip()
+CF_IMAGE_MODEL = (os.getenv("CF_IMAGE_MODEL") or "@cf/black-forest-labs/flux-2-klein-4b").strip()
+# Optional OpenAI-compatible fallback.
 IMAGE_API_BASE_URL = (os.getenv("IMAGE_API_BASE_URL") or "").strip().rstrip("/")
 IMAGE_API_KEY = (os.getenv("IMAGE_API_KEY") or "").strip()
 IMAGE_MODEL = (os.getenv("IMAGE_MODEL") or "").strip()
@@ -808,12 +812,7 @@ def _safe_zip_name(name):
 
 
 def _image_api_result(args, endpoint, source=None):
-    """Call an OpenAI-compatible image API and save a verified result in the HAX workspace."""
-    if not IMAGE_API_BASE_URL or not IMAGE_API_KEY or not IMAGE_MODEL:
-        raise RuntimeError(
-            "محرك الصور غير مضبوط بعد. أضف IMAGE_API_BASE_URL وIMAGE_API_KEY وIMAGE_MODEL "
-            "في متغيرات البيئة لدى الاستضافة؛ مفتاح Groq وحده لا ينشئ الصور."
-        )
+    """Generate or edit images with Cloudflare Workers AI, with optional API fallback."""
     prompt = str(args.get("prompt") or "").strip()
     if not prompt:
         raise ValueError("وصف الصورة فارغ.")
@@ -825,57 +824,123 @@ def _image_api_result(args, endpoint, source=None):
     size = str(args.get("size") or "1024x1024")
     if size not in ("1024x1024", "1024x1536", "1536x1024"):
         size = "1024x1024"
-    data = {"model": IMAGE_MODEL, "prompt": prompt, "n": 1, "size": size}
-    headers = {"Authorization": "Bearer " + IMAGE_API_KEY}
-    url = IMAGE_API_BASE_URL + endpoint
-    if source:
-        src = workspace_path(source)
-        if not os.path.isfile(src):
-            raise ValueError("الصورة الأصلية غير موجودة داخل مساحة HAX.")
-        if os.path.getsize(src) > 15 * 1024 * 1024:
-            raise ValueError("حجم الصورة الأصلية يتجاوز 15MB.")
-        mime = mimetypes.guess_type(src)[0] or "image/png"
-        with open(src, "rb") as stream:
-            response = requests.post(
-                url, headers=headers, data=data,
-                files=[("image[]", (os.path.basename(src), stream, mime))],
-                timeout=(20, 1800)
-            )
-    else:
-        response = requests.post(url, headers=headers, json=data, timeout=(20, 1800))
-    if not response.ok:
-        detail = re.sub(r"\\s+", " ", response.text or "")[:600]
-        raise RuntimeError(
-            "تعذر على محرك الصور تنفيذ الطلب (HTTP " + str(response.status_code) + "). "
-            + (detail or "لم يرجع المزود تفاصيل.")
-        )
-    try:
-        payload = response.json()
-    except Exception as exc:
-        raise RuntimeError("أعاد محرك الصور استجابة JSON غير صالحة.") from exc
-    items = payload.get("data") if isinstance(payload, dict) else None
-    item = items[0] if isinstance(items, list) and items and isinstance(items[0], dict) else payload
+    width, height = (int(x) for x in size.split("x"))
     binary = None
-    encoded = item.get("b64_json") if isinstance(item, dict) else None
-    if encoded:
+
+    if CF_ACCOUNT_ID and CF_API_TOKEN:
+        # FLUX.2 Klein supports generation and multi-reference edits.
+        # Cloudflare requires each reference image to be smaller than 512x512.
+        data = [
+            ("prompt", (None, prompt)),
+            ("width", (None, str(width))),
+            ("height", (None, str(height))),
+        ]
+        if source:
+            src = workspace_path(source)
+            if not os.path.isfile(src):
+                raise ValueError("الصورة الأصلية غير موجودة داخل مساحة HAX.")
+            if os.path.getsize(src) > 15 * 1024 * 1024:
+                raise ValueError("حجم الصورة الأصلية يتجاوز 15MB.")
+            try:
+                from PIL import Image
+                with Image.open(src) as original:
+                    original.load()
+                    original.thumbnail((511, 511), Image.Resampling.LANCZOS)
+                    if original.mode not in ("RGB", "RGBA"):
+                        original = original.convert("RGB")
+                    buffer = io.BytesIO()
+                    original.save(buffer, format="PNG")
+                    data.append(("input_image_0", (
+                        os.path.basename(src).rsplit(".", 1)[0] + ".png",
+                        buffer.getvalue(), "image/png"
+                    )))
+            except Exception as exc:
+                raise RuntimeError("تعذر تجهيز الصورة المرجعية لـ Cloudflare: " + str(exc)[:200]) from exc
+        url = (
+            "https://api.cloudflare.com/client/v4/accounts/"
+            + CF_ACCOUNT_ID + "/ai/run/" + CF_IMAGE_MODEL
+        )
+        response = requests.post(
+            url,
+            headers={"Authorization": "Bearer " + CF_API_TOKEN},
+            files=data,
+            timeout=(20, 1800)
+        )
+        if not response.ok:
+            detail = re.sub(r"\s+", " ", response.text or "")[:600]
+            raise RuntimeError(
+                "تعذر على Cloudflare Workers AI تنفيذ الصورة (HTTP "
+                + str(response.status_code) + "). " + (detail or "لم يرجع المزود تفاصيل.")
+            )
         try:
+            payload = response.json()
+            result = payload.get("result") if isinstance(payload, dict) else None
+            encoded = result.get("image") if isinstance(result, dict) else None
+            if not encoded and isinstance(result, dict):
+                encoded = result.get("b64_json")
+            if not encoded:
+                raise ValueError("Missing result.image")
             binary = base64.b64decode(encoded, validate=True)
         except Exception as exc:
-            raise RuntimeError("بيانات الصورة المعادة من المزود تالفة.") from exc
-    elif isinstance(item, dict) and item.get("url"):
-        result_url = str(item["url"])
-        if not _is_public_http_url(result_url):
-            raise RuntimeError("رابط الصورة المعاد من المزود ليس رابطاً عاماً آمناً.")
-        image_response = requests.get(result_url, timeout=(10, 90), allow_redirects=False)
-        if 300 <= image_response.status_code < 400:
-            location = image_response.headers.get("Location")
-            target = urllib.parse.urljoin(result_url, location) if location else ""
-            if not target or not _is_public_http_url(target):
-                raise RuntimeError("رفض رابط إعادة توجيه غير آمن للصورة.")
-            image_response = requests.get(target, timeout=(10, 90), allow_redirects=False)
-        if not image_response.ok or not image_response.headers.get("Content-Type", "").lower().startswith("image/"):
-            raise RuntimeError("تعذر تنزيل ملف الصورة الناتج من مزود الصور.")
-        binary = image_response.content
+            raise RuntimeError("أعاد Cloudflare استجابة صورة غير صالحة أو فارغة.") from exc
+
+    elif IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL:
+        data = {"model": IMAGE_MODEL, "prompt": prompt, "n": 1, "size": size}
+        headers = {"Authorization": "Bearer " + IMAGE_API_KEY}
+        url = IMAGE_API_BASE_URL + endpoint
+        if source:
+            src = workspace_path(source)
+            if not os.path.isfile(src):
+                raise ValueError("الصورة الأصلية غير موجودة داخل مساحة HAX.")
+            if os.path.getsize(src) > 15 * 1024 * 1024:
+                raise ValueError("حجم الصورة الأصلية يتجاوز 15MB.")
+            mime = mimetypes.guess_type(src)[0] or "image/png"
+            with open(src, "rb") as stream:
+                response = requests.post(
+                    url, headers=headers, data=data,
+                    files=[("image[]", (os.path.basename(src), stream, mime))],
+                    timeout=(20, 1800)
+                )
+        else:
+            response = requests.post(url, headers=headers, json=data, timeout=(20, 1800))
+        if not response.ok:
+            detail = re.sub(r"\s+", " ", response.text or "")[:600]
+            raise RuntimeError(
+                "تعذر على محرك الصور تنفيذ الطلب (HTTP " + str(response.status_code) + "). "
+                + (detail or "لم يرجع المزود تفاصيل.")
+            )
+        try:
+            payload = response.json()
+        except Exception as exc:
+            raise RuntimeError("أعاد محرك الصور استجابة JSON غير صالحة.") from exc
+        items = payload.get("data") if isinstance(payload, dict) else None
+        item = items[0] if isinstance(items, list) and items and isinstance(items[0], dict) else payload
+        encoded = item.get("b64_json") if isinstance(item, dict) else None
+        if encoded:
+            try:
+                binary = base64.b64decode(encoded, validate=True)
+            except Exception as exc:
+                raise RuntimeError("بيانات الصورة المعادة من المزود تالفة.") from exc
+        elif isinstance(item, dict) and item.get("url"):
+            result_url = str(item["url"])
+            if not _is_public_http_url(result_url):
+                raise RuntimeError("رابط الصورة المعاد من المزود ليس رابطاً عاماً آمناً.")
+            image_response = requests.get(result_url, timeout=(10, 90), allow_redirects=False)
+            if 300 <= image_response.status_code < 400:
+                location = image_response.headers.get("Location")
+                target = urllib.parse.urljoin(result_url, location) if location else ""
+                if not target or not _is_public_http_url(target):
+                    raise RuntimeError("رفض رابط إعادة توجيه غير آمن للصورة.")
+                image_response = requests.get(target, timeout=(10, 90), allow_redirects=False)
+            if not image_response.ok or not image_response.headers.get("Content-Type", "").lower().startswith("image/"):
+                raise RuntimeError("تعذر تنزيل ملف الصورة الناتج من مزود الصور.")
+            binary = image_response.content
+    else:
+        raise RuntimeError(
+            "محرك الصور المجاني غير مربوط بعد. أضف CF_ACCOUNT_ID وCF_API_TOKEN في متغيرات البيئة. "
+            "لا تحتاج إلى VPS أو مفتاح OpenAI."
+        )
+
     if not binary:
         raise RuntimeError("لم يُرجع محرك الصور ملف صورة في استجابته.")
     if len(binary) > 20 * 1024 * 1024:
@@ -905,6 +970,7 @@ def _image_api_result(args, endpoint, source=None):
     except Exception as exc:
         raise RuntimeError("تعذر التحقق من الصورة الناتجة أو حفظها: " + str(exc)[:300]) from exc
     return "تم تجهيز الصورة: " + os.path.relpath(output, WORKDIR)
+
 
 
 def _image_generate(args):
@@ -2185,7 +2251,7 @@ def _engine(m):
         "إدارة المحادثات: HAX\nتنسيق الأدوات والمهام: HAX\n"
         f"محرك النص الحالي: {HAX_MODEL}\n"
         f"محرك الرؤية: {HAX_VISION_MODEL or ('مدمج مع Qwen 3.8' if PROVIDER == 'groq' and HAX_MODEL == 'qwen/qwen3.8-27b' else 'غير مضبوط')}\n"
-        f"محرك الصور: {IMAGE_MODEL if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else 'غير مضبوط'}\n"
+        f"محرك الصور: {('Cloudflare Workers AI / ' + CF_IMAGE_MODEL) if CF_ACCOUNT_ID and CF_API_TOKEN else (IMAGE_MODEL if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else 'غير مضبوط')}\n"
         f"مزود الاستدلال: {PROVIDER}\n"
         f"أمثلة التدريب المحلية: {hax_training_count()}"
     )
