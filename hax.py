@@ -334,6 +334,8 @@ def api(path, payload=None, method="POST"):
 def hax_friendly_error(exc):
     raw = str(exc or "")
     low = raw.lower()
+    if raw.startswith("وصل طلب Groq إلى حد رموز الإدخال في الدقيقة"):
+        return raw
     if _is_groq_itpm_error(exc):
         return _itpm_friendly_error(exc)
     if any(term in low for term in ("401", "invalid api key", "incorrect api key", "unauthorized")):
