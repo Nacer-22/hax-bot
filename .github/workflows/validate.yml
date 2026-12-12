@@ -133,7 +133,7 @@ jobs:
               "إنشاء الصور وتعديلها:",
               "GROQ_ITPM_TARGET_TOKENS",
               "GROQ_COMPACT_SYSTEM",
-              "أداة image_compose",
+              "image_compose",
               "def hax_tools_for_request(",
               "force_web_search",
               "def _is_groq_itpm_error(",
