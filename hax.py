@@ -829,9 +829,12 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
         selected.update({"list_files", "read_workspace_file", "file_info", "write_workspace_file", "replace_in_workspace_file"})
         project_build_intent = bool(re.search(
             r"(ابن|ابني|بناء|أنشئ.{0,30}(مشروع|موقع|تطبيق|برنامج|أداة)|انشئ.{0,30}(مشروع|موقع|تطبيق|برنامج|أداة)|إنشاء.{0,30}(مشروع|موقع|تطبيق|برنامج|أداة)|"
+            r"أضف|اضف|احذف|حذف|أزل|ازل|استبدل|استبدال|غيّر|غير|عدّل|عدل|أصلح|اصلح|اختبر|شغّل|شغل|اكتب|نفّذ|نفذ|"
+            r"إضافة.{0,25}(صفحة|ميزة|قسم|زر|واجهة)|حذف.{0,25}(صفحة|ميزة|قسم|زر)|"
             r"موقع.{0,25}(كامل|احترافي|متكامل|تفاعلي)|تطبيق.{0,25}(كامل|احترافي|متكامل)|مشروع.{0,25}(كامل|جديد)|"
             r"build.{0,30}(project|website|web app|app)|create.{0,30}(project|website|web app|app)|"
-            r"develop.{0,30}(project|website|app)|website|web app|frontend|backend|dashboard)",
+            r"develop.{0,30}(project|website|app)|add.{0,30}(page|feature|component)|remove.{0,30}(page|feature|component)|"
+            r"update.{0,30}(page|feature|component)|fix|refactor|test|website|web app|frontend|backend|dashboard)",
             low, re.I
         ))
         if project_build_intent:
@@ -3085,7 +3088,9 @@ def _t(m):
         if image_transform_request and not HAX_VISION_MODEL and not (PROVIDER == "groq" and HAX_MODEL == "qwen/qwen3.8-27b") and isinstance(msgs[-1]["content"], list):
             msgs[-1]["content"] = msgs[-1]["content"][0]["text"]
         project_work_request = bool(s.get("project")) and bool(re.search(
-            r"(أنشئ|انشئ|ابن|ابني|بناء|طوّر|طور|برمج|نفّذ|نفذ|اكتب|عدّل|عدل|أصلح|اصلح|اختبر|شغّل|شغل|موقع|تطبيق|متجر|لعبة|برنامج|واجهة|صفحة|بنية|ملفات|build|create|develop|implement|code|write|fix|test|run|compile|deploy|project|website|web app|android|frontend|backend|api|dashboard)",
+            r"(أنشئ|انشئ|ابن|ابني|بناء|طوّر|طور|برمج|نفّذ|نفذ|اكتب|عدّل|عدل|أصلح|اصلح|أضف|اضف|احذف|حذف|أزل|ازل|استبدل|استبدال|غيّر|غير|إضافة|اختبر|شغّل|شغل|"
+            r"موقع|تطبيق|متجر|لعبة|برنامج|واجهة|صفحة|قسم|ميزة|زر|بنية|ملفات|مكوّن|مكون|"
+            r"build|create|develop|implement|code|write|fix|add|remove|update|refactor|test|run|compile|deploy|project|website|web app|android|frontend|backend|api|dashboard|feature|component|page)",
             m.text, re.I
         ))
         file_request = bool(re.search(r"(أنشئ|انشئ|إنشاء|انشاء|اكتب.{0,40}(ملف|داخله)|احفظ|عدّل|عدل|غيّر.{0,30}ملف|اقرأ.{0,30}ملف|اعرض.{0,40}(ملف|محتوى)|فك.{0,20}ضغط|استخرج.{0,30}(zip|apk|ملف)|افحص.{0,30}(apk|zip|ملف)|عدّل.{0,30}(صورة|apk|zip)|عدل.{0,30}(صورة|apk|zip)|حوّل.{0,30}صورة|ثبت.{0,30}(حزمة|أداة)|حمّل.{0,30}(أداة|ملف)|create.{0,30}file|write.{0,30}file|edit.{0,30}file|read.{0,30}file|extract.{0,30}(zip|apk)|install.{0,30}(package|tool)|بناء.{0,30}مشروع|مشروع.{0,30}(تطبيق|موقع|أداة)|build.{0,30}project|project.{0,30}(app|website))", m.text, re.I)) or bool(s.get("file") and s["file"].get("kind") == "binary") or image_transform_request or image_generation_request or image_edit_request or project_work_request
