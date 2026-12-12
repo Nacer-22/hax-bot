@@ -98,6 +98,12 @@ jobs:
               "Cloudflare Workers AI",
               "def _image_generate(",
               "def _image_edit(",
+              "\"show_workspace_image\"",
+              "def _show_workspace_image(args):",
+              "if name == \"show_workspace_image\": return _show_workspace_image(args)",
+              "app_task_intent = bool(re.search(",
+              "ui_change_intent = app_task_intent",
+              "لا تقدّم mockup مولداً على أنه screenshot حقيقي.",
               'if name == "image_generate": return _image_generate(args)',
               'if name == "image_edit": return _image_edit(args)',
               "def send_image_answer(",
@@ -279,6 +285,11 @@ jobs:
           assert "image_generate" in {x["function"]["name"] for x in image_draw}, "natural draw requests must attach the generation tool"
           image_edit = tools([{"role": "user", "content": "عدّل الصورة واجعل الخلفية زرقاء. مسار نسخة الصورة داخل مساحة العمل: uploads/source.jpg"}], require_tool=True)
           image_edit_names = {x["function"]["name"] for x in image_edit}
+          app_explain = tools([{"role": "user", "content": "اشرح هذا التطبيق APK"}], require_tool=True)
+          assert "show_workspace_image" in {x["function"]["name"] for x in app_explain}, "app explanations should have access to real workspace screenshots"
+          ui_redesign = tools([{"role": "user", "content": "عدّل واجهة التطبيق وأعد تصميم الشاشة الرئيسية"}], require_tool=True)
+          ui_names = {x["function"]["name"] for x in ui_redesign}
+          assert {"show_workspace_image", "image_generate"} <= ui_names, "UI changes should support real screenshots and generated visual previews"
           assert "image_edit" in image_edit_names, "uploaded image edits must attach the semantic edit tool"
           history = []
           for i in range(8):
