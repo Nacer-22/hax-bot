@@ -115,6 +115,10 @@ jobs:
               "روابط مباشرة حقيقية",
               "سياسة الخصوصية والإبلاغ عن المحتوى غير الرضائي",
               "لا تساعد على ابتزاز الأشخاص أو انتهاك خصوصيتهم",
+              "عند تعديل APK، افحص التوقيع والتوافق والموارد والتبعيات",
+              "إذا اتضح أن المطلوب تعطيل مصادقة أو دفع أو ترخيص أو DRM",
+              "افحص ملفات الناتج فعلياً",
+              "في مهام تعديل التطبيقات، افحص الأدوات المتاحة أولاً",
               "في البحث العميق",
               "عدة استعلامات مركزة",
               '"name":"web_search"',
@@ -148,7 +152,7 @@ jobs:
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
-          assert 'HAX_ENGINE_VERSION = "3.1"' in source
+          assert 'HAX_ENGINE_VERSION = "3.2"' in source
           assert "HAX_RESPONSE_NOTICE = (" in source
           assert "def send_answer_with_notice(chat, answer, mid=None):" in source
           assert "send_answer_with_notice(m.chat.id, out, status.message_id)" in source
