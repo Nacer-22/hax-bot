@@ -186,7 +186,8 @@ jobs:
           ast.parse(local_server)
           local_markers = [
               "HAX_IMAGE_SERVER_KEY",
-              "StableDiffusionPipeline.from_pretrained",
+              "GenerationPipeline.from_pretrained",
+              "EditPipeline.from_pretrained",
               "StableDiffusionInstructPix2PixPipeline",
               'DEVICE = "cpu"',
               '@app.post("/v1/images/generations")',
