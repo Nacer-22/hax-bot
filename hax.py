@@ -1521,18 +1521,38 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
                 d = api("/chat/completions", payload)
             else:
                 raise
-        # A stop request is honored immediately after the active provider call returns:
-        # no subsequent tool call or model round is launched.
+        # A stop request is honored immediately after the active provider call returns.
         check_cancelled()
-        answer = d["choices"][0]["message"]
+        choices = d.get("choices") if isinstance(d, dict) else None
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise RuntimeError("لم يرجع مزود الذكاء اختيار إجابة صالحاً.")
+        answer = choices[0].get("message")
+        if not isinstance(answer, dict):
+            raise RuntimeError("وصل رد من المزود بصيغة رسالة غير متوقعة.")
         calls = answer.get("tool_calls") or []
-        if not calls:
+        answer_content = answer.get("content")
+        if isinstance(answer_content, list):
+            answer_content = "\\n".join(
+                str(part.get("text", "")) for part in answer_content
+                if isinstance(part, dict) and part.get("type") == "text"
+            )
+        if answer_content is not None and not isinstance(answer_content, str):
+            answer_content = str(answer_content)
+        if not calls and not (answer_content or "").strip():
             if require_tool and step == 0:
                 msgs.append({"role": "system", "content": force_instruction})
                 continue
+            if step < min(2, max_steps - 1):
+                msgs.append({
+                    "role": "system",
+                    "content": "كان الرد السابق فارغاً. أعد الإجابة الآن بنص واضح ومباشر، ولا تترك المحتوى فارغاً."
+                })
+                continue
+            raise RuntimeError("أعاد المزود رداً فارغاً بعد إعادة المحاولة؛ أعد إرسال طلبك.")
+        if not calls:
             report("4/4 · مراجعة الجواب وتجهيزه")
             check_cancelled()
-            return answer.get("content") or ""
+            return answer_content or ""
         msgs.append(answer)
         report("3/4 · تنفيذ أدوات HAX ومراجعة نتائجها")
         for call in calls:
@@ -2105,7 +2125,7 @@ def _t(m):
             status.message_id
         )
     except Exception as e:
-        say(m.chat.id, f"تعذر إكمال المهمة: {e}", status.message_id)
+        say(m.chat.id, hax_friendly_error(e), status.message_id)
     finally:
         with ACTIVE_TASKS_LOCK:
             active = ACTIVE_TASKS.get(m.chat.id)
