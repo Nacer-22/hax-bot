@@ -1438,6 +1438,8 @@ def run_file_tool(name, args, chat_id=None, owner_id=None, cancel_event=None):
             if os.path.exists(tmp): os.remove(tmp)
         warning = " تنبيه: توقيع APK السابق أصبح غير صالح ويجب إعادة توقيعه." if archive.lower().endswith(".apk") else ""
         return "تم تعديل عنصر الأرشيف." + warning
+    if name == "image_generate": return _image_generate(args)
+    if name == "image_edit": return _image_edit(args)
     if name == "image_transform": return _image_transform(args)
     if name == "replace_document_text":
         fp = workspace_path(args["path"]); old,new = str(args["old_text"]),str(args["new_text"])
