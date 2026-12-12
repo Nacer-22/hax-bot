@@ -267,5 +267,76 @@ jobs:
           friendly = namespace["_itpm_friendly_error"](provider_error)
           assert "8431" in friendly and "7000" in friendly and "413" not in friendly
           assert "أعد المحاولة" in namespace["hax_friendly_error"](RuntimeError("429: rate limit"))
-          print("Groq request tests passed: selective tools, forced search, recent-history compaction, aggressive 413 retry and friendly error mapping.")
+          itpm_user_message = namespace["hax_friendly_error"](RuntimeError(friendly))
+          assert itpm_user_message == friendly, "ITPM recovery message must not be replaced by a generic error"
+
+          # Exercise api() retry behaviour with mocked provider responses; no network calls.
+          api_node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "api")
+          class FakeRequestException(Exception):
+              pass
+          class FakeResponse:
+              def __init__(self, status, body=None, headers=None, invalid_json=False):
+                  self.status_code = status
+                  self.text = body or ""
+                  self.headers = headers or {}
+                  self.invalid_json = invalid_json
+              def json(self):
+                  if self.invalid_json:
+                      raise ValueError("invalid json")
+                  return {"choices": [{"message": {"content": "ok"}}]}
+          class FakeRequests:
+              RequestException = FakeRequestException
+              def __init__(self, responses):
+                  self.responses = list(responses)
+                  self.calls = 0
+              def request(self, *args, **kwargs):
+                  self.calls += 1
+                  item = self.responses.pop(0)
+                  if isinstance(item, Exception):
+                      raise item
+                  return item
+          class FakeTime:
+              sleeps = []
+              @classmethod
+              def sleep(cls, value):
+                  cls.sleeps.append(value)
+          def run_api(sequence):
+              fake_requests = FakeRequests(sequence)
+              ns = {
+                  "requests": fake_requests, "time": FakeTime,
+                  "API_KEY": "test-only", "PROVIDER": "groq",
+                  "BASE": "https://provider.invalid"
+              }
+              exec(compile(ast.Module(body=[api_node], type_ignores=[]), "hax-api-test", "exec"), ns)
+              return ns["api"], fake_requests
+          FakeTime.sleeps = []
+          request_api, mocked = run_api([
+              FakeResponse(503, "temporary"),
+              FakeResponse(200)
+          ])
+          assert request_api("/chat/completions", {})["choices"][0]["message"]["content"] == "ok"
+          assert mocked.calls == 2, "transient 5xx must retry once and recover"
+          FakeTime.sleeps = []
+          request_api, mocked = run_api([
+              FakeResponse(429, "rate limit", {"Retry-After": "1"}),
+              FakeResponse(200)
+          ])
+          assert request_api("/chat/completions", {})["choices"]
+          assert mocked.calls == 2, "temporary 429 must retry and recover"
+          request_api, mocked = run_api([
+              FakeResponse(413, '{"error":{"message":"input tokens per minute (ITPM)"}}')
+          ])
+          try:
+              request_api("/chat/completions", {})
+              raise AssertionError("ITPM should be raised for compact retry in llm()")
+          except RuntimeError as exc:
+              assert "ITPM" in str(exc)
+          assert mocked.calls == 1, "ITPM must not use blind HTTP retries"
+          request_api, mocked = run_api([FakeResponse(200, invalid_json=True)])
+          try:
+              request_api("/chat/completions", {})
+              raise AssertionError("invalid JSON should be rejected")
+          except RuntimeError as exc:
+              assert "استجابة غير صالحة" in str(exc)
+          print("Groq request tests passed: tool selection, compaction, 413 recovery, friendly errors, 429/5xx retries and malformed JSON handling.")
           PY
