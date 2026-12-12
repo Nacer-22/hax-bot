@@ -1998,6 +1998,15 @@ def _search(m):
     )
 
 def image_engine_status_text(check_connection=False):
+    if CF_ACCOUNT_ID and CF_API_TOKEN:
+        status = (
+            "🎨 محرك الصور: Cloudflare Workers AI متصل بالإعدادات.\n"
+            f"النموذج: {CF_IMAGE_MODEL}\n"
+            "المصدر: Cloudflare Workers AI — الحصة المجانية اليومية المشتركة."
+        )
+        if not check_connection:
+            return status
+        return status + "\nالحالة: بيانات الاتصال موجودة؛ سيجري التحقق الفعلي عند أول طلب صورة."
     if not (IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL):
         return (
             "🎨 محرك الصور المحلي: غير مربوط بعد.\n"
@@ -2042,7 +2051,7 @@ def _settings(m):
         m.chat.id,
         "⚙️ إعدادات HAX AI\n\n"
         f"الاستدلال: {reasoning_label(mode)}\nالبحث: {search_mode_label(search_mode)}\n"
-        + "الصور: " + ("محرك ذاتي الاستضافة مهيأ" if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else "محرك الصور المحلي غير مربوط") + "\n\n"
+        + "الصور: " + ("Cloudflare Workers AI مجاني محدود يومياً" if CF_ACCOUNT_ID and CF_API_TOKEN else ("محرك ذاتي الاستضافة مهيأ" if IMAGE_API_BASE_URL and IMAGE_API_KEY and IMAGE_MODEL else "محرك الصور غير مربوط")) + "\n\n"
         "استخدم /think لتغيير الاستدلال أو /search للبحث أو /image_engine لمحرك الصور.",
         reply_markup=main_keyboard()
     )
