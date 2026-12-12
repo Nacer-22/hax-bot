@@ -96,6 +96,13 @@ jobs:
               "التصميم الاحترافي وتجربة المستخدم:",
               "تجاوز تسجيل الدخول أو الترخيص أو الدفع أو DRM",
               "تصرّف كمصمم منتجات وواجهات محترف",
+              "ناقد تصميم",
+              "لا تختَر الألوان بالذوق العشوائي",
+              "حسّن بنية الشاشة وتوزيع العناصر",
+              "حتى لو قال المستخدم إنه لا يملك إذناً",
+              "أنشئ نسخة نهائية قابلة للتنزيل",
+              "لا تطلب من المستخدم تثبيت أداة صغيرة مدرجة ومسموح بها",
+              "JDK وJADX وAPKTool وAndroid SDK",
               "AUTO_INSTALL_RESOURCES",
               "تم تثبيت الأداة الصغيرة تلقائياً داخل مساحة HAX",
               "AUTO_INSTALL_MIN_FREE_BYTES",
@@ -141,7 +148,7 @@ jobs:
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
-          assert 'HAX_ENGINE_VERSION = "3.0"' in source
+          assert 'HAX_ENGINE_VERSION = "3.1"' in source
           assert "HAX_RESPONSE_NOTICE = (" in source
           assert "def send_answer_with_notice(chat, answer, mid=None):" in source
           assert "send_answer_with_notice(m.chat.id, out, status.message_id)" in source
