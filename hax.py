@@ -1335,13 +1335,18 @@ def _image_api_result(args, endpoint, source=None, compose=False):
         raise ValueError("أداة تركيب الصور تحتاج صورتين مرجعيتين على الأقل.")
     # Apply the adult-only / non-explicit policy to generated images as well as edits.
     _validate_image_scene_consent(args, prompt)
-    if _image_photorealism_requested(prompt) and not compose:
+    stylized_image = re.search(
+        r"\\b(anime|manga|cartoon|illustration|painting|watercolor|comic|sketch|3d render)\\b|"
+        r"أنمي|كرتون|رسم|لوحة زيتية|ألوان مائية|مانغا",
+        prompt, re.I
+    )
+    if (_image_photorealism_requested(prompt) or (_image_scene_needs_consent(prompt) and not stylized_image)) and not compose:
         prompt = (
             "Create a convincing real-world photograph, not CGI or illustration. "
             "Use physically plausible lighting and shadows, natural skin texture and fine detail, "
             "realistic lens perspective, believable depth of field, accurate anatomy and natural colors. "
             "Avoid waxy skin, artificial facial smoothing, distorted hands, duplicated features and synthetic-looking details. "
-            "Preserve the user's requested visual style and scene.\\n\\nUser request:\\n" + prompt
+            "Preserve the user's requested visual style and scene.\n\nUser request:\n" + prompt
         )
     if is_edit:
         if compose:
