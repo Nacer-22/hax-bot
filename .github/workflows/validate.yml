@@ -251,6 +251,8 @@ jobs:
           image_create = tools([{"role": "user", "content": "أنشئ صورة تنين أحمر"}], require_tool=True)
           image_create_names = {x["function"]["name"] for x in image_create}
           assert "image_generate" in image_create_names, "image creation must attach the generation tool"
+          image_draw = tools([{"role": "user", "content": "ارسم قطة سوداء"}], require_tool=True)
+          assert "image_generate" in {x["function"]["name"] for x in image_draw}, "natural draw requests must attach the generation tool"
           image_edit = tools([{"role": "user", "content": "عدّل الصورة واجعل الخلفية زرقاء. مسار نسخة الصورة داخل مساحة العمل: uploads/source.jpg"}], require_tool=True)
           image_edit_names = {x["function"]["name"] for x in image_edit}
           assert "image_edit" in image_edit_names, "uploaded image edits must attach the semantic edit tool"
