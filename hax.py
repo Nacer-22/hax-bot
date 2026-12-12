@@ -1336,7 +1336,7 @@ def _image_api_result(args, endpoint, source=None, compose=False):
     # Apply the adult-only / non-explicit policy to generated images as well as edits.
     _validate_image_scene_consent(args, prompt)
     stylized_image = re.search(
-        r"\\b(anime|manga|cartoon|illustration|painting|watercolor|comic|sketch|3d render)\\b|"
+        r"\b(anime|manga|cartoon|illustration|painting|watercolor|comic|sketch|3d render)\b|"
         r"أنمي|كرتون|رسم|لوحة زيتية|ألوان مائية|مانغا",
         prompt, re.I
     )
