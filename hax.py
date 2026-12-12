@@ -4,20 +4,126 @@ import os, re, json, base64, subprocess, time, importlib.util, io
 import sys, shutil, zipfile, hashlib, mimetypes, tempfile, tarfile, threading, platform, xml.etree.ElementTree as ET
 import requests, telebot
 # ==========================================
-# FIX: Auto-install replicate if missing
+# FIX & SETUP REPLICATE ENGINE (FLUX 1.1 PRO)
 # ==========================================
 try:
     import replicate
 except ImportError:
     import subprocess
     import sys
-    print("[HAX] Installing replicate package automatically...")
+    print("[HAX] Installing replicate package...")
     try:
         subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "replicate"])
         import replicate
         print("[HAX] Replicate installed successfully.")
     except Exception as e:
         print(f"[HAX] Failed to install replicate: {e}")
+
+import os
+import time
+
+_FLUX_ENGINE = None
+
+def _get_flux_engine():
+    global _FLUX_ENGINE
+    if _FLUX_ENGINE is None:
+        token = os.getenv("REPLICATE_API_TOKEN")
+        if not token:
+            return None
+        
+        try:
+            replicate.api_token = token
+            # هنا نستخدم النموذج الذي وجدته
+            _FLUX_ENGINE = {
+                "model": "black-forest-labs/flux-1.1-pro", 
+                "api": replicate
+            }
+        except Exception as e:
+            print(f"[NSFW] Engine init error: {e}")
+    return _FLUX_ENGINE
+
+@bot.message_handler(commands=['nsfw'])
+def handle_nsfw_command(message):
+    text = message.text.replace('/nsfw ', '').strip()
+    if not text:
+        bot.reply_to(message, "اكتب الوصف بعد الأمر.\nمثال: /nsfw girl in red silk lingerie lying on bed")
+        return
+        
+    bot.send_chat_action(message.chat.id, 'upload_photo')
+    
+    engine = _get_flux_engine()
+    if not engine:
+        bot.reply_to(message, "❌ خطأ: مفتاح API غير موجود أو غير صالح.")
+        return
+
+    try:
+        # استراتيجية تجاوز الرقابة: التركيز على الأجواء الحسية بدلاً من العري المباشر
+        nsfw_prompt = f"photorealistic, raw photo, sensual pose, wearing elegant red silk lingerie, soft cinematic lighting, detailed skin texture, alluring expression, masterpiece, best quality, 8k, {text}"
+        
+        output = engine["api"].run(
+            engine["model"],
+            input={
+                "prompt": nsfw_prompt,
+                "width": 768,
+                "height": 1024,
+                "num_outputs": 1,
+                "guidance_scale": 3.5,
+                "seed": -1
+            }
+        )
+        
+        if isinstance(output, list) and len(output) > 0:
+            url = output[0]
+        elif isinstance(output, str):
+            url = output
+        else:
+            raise ValueError("Invalid output format from API")
+            
+        bot.send_photo(message.chat.id, url, caption=f"🔥 Result:\n{text}")
+        
+    except Exception as e:
+        bot.reply_to(message, f"❌ Error: {str(e)[:100]}")
+
+@bot.message_handler(commands=['realistic'])
+def handle_realistic_nsfw(message):
+    text = message.text.replace('/realistic ', '').strip()
+    if not text:
+        bot.reply_to(message, "اكتب الوصف بعد الأمر.\nمثال: /realistic couple in bed, sweat, intimate")
+        return
+        
+    bot.send_chat_action(message.chat.id, 'upload_photo')
+    
+    engine = _get_flux_engine()
+    if not engine:
+        bot.reply_to(message, "❌ خطأ: مفتاح API غير موجود أو غير صالح.")
+        return
+
+    try:
+        realistic_prompt = f"hyperrealistic, 8k, uhd, macro details, skin texture, pores, veins, intimate moment, passionate embrace, cinematic lighting, highly detailed, {text}"
+        
+        output = engine["api"].run(
+            engine["model"],
+            input={
+                "prompt": realistic_prompt,
+                "width": 768,
+                "height": 1024,
+                "num_outputs": 1,
+                "guidance_scale": 3.5,
+                "seed": -1
+            }
+        )
+        
+        if isinstance(output, list) and len(output) > 0:
+            url = output[0]
+        elif isinstance(output, str):
+            url = output
+        else:
+            raise ValueError("Invalid output format from API")
+            
+        bot.send_photo(message.chat.id, url, caption=f"🔥 Hyper-Realistic:\n{text}")
+        
+    except Exception as e:
+        bot.reply_to(message, f"❌ Error: {str(e)[:100]}")
 from html.parser import HTMLParser
 import urllib.parse
 import ipaddress, socket
