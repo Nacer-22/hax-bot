@@ -92,7 +92,13 @@ jobs:
               "def _search(m):",
               "def _settings(m):",
               "لا تكن متحفظاً بلا سبب",
-              "البرمجة والبحث التقني:",
+              "البرمجة وتطوير التطبيقات والهندسة العكسية المصرح بها:",
+              "التصميم الاحترافي وتجربة المستخدم:",
+              "تجاوز تسجيل الدخول أو الترخيص أو الدفع أو DRM",
+              "تصرّف كمصمم منتجات وواجهات محترف",
+              "AUTO_INSTALL_RESOURCES",
+              "تم تثبيت الأداة الصغيرة تلقائياً داخل مساحة HAX",
+              "AUTO_INSTALL_MIN_FREE_BYTES",
               "الأسئلة الشخصية والجنسية ومحتوى البالغين:",
               "لا ترفض لمجرد أن الموضوع جنسي أو إباحي",
               "لا تبدأ بسؤال استيضاحي ولا تطلب منه تحديد تفضيلاته",
@@ -136,7 +142,7 @@ jobs:
           missing_training = [marker for marker in training_markers if marker not in source]
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
-          assert 'HAX_ENGINE_VERSION = "2.9"' in source
+          assert 'HAX_ENGINE_VERSION = "3.0"' in source
           assert "HAX_RESPONSE_NOTICE = (" in source
           assert "def send_answer_with_notice(chat, answer, mid=None):" in source
           assert "send_answer_with_notice(m.chat.id, out, status.message_id)" in source
