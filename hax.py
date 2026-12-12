@@ -482,7 +482,7 @@ def api(path, payload=None, method="POST"):
                     # نضيف الصور فقط إذا طلبها المستخدم
                     elif name in ("image_generate", "image_edit") and needs_image:
                         keep_tools.append(tool)
-                
+
                 payload["tools"] = keep_tools
 
             response = requests.request(
@@ -499,7 +499,7 @@ def api(path, payload=None, method="POST"):
 
         body = response.text or ""
         lower_body = body.lower()
-        
+
         # التعامل مع أخطاء Groq الخاصة بالحدود
         is_itpm = (
             PROVIDER == "groq"
@@ -507,7 +507,7 @@ def api(path, payload=None, method="POST"):
         )
         if is_itpm:
             raise RuntimeError(f"{response.status_code}: {body[:1200]}")
-            
+
         if response.status_code == 429 and attempt < 2:
             retry_after = response.headers.get("Retry-After", "")
             try:
@@ -516,22 +516,22 @@ def api(path, payload=None, method="POST"):
                 delay = 1.5 * (attempt + 1)
             time.sleep(delay)
             continue
-            
+
         if 500 <= response.status_code <= 599 and attempt < 2:
             time.sleep(1.0 + attempt)
             continue
-            
+
         if response.status_code >= 400:
             raise RuntimeError(f"{response.status_code}: {body[:1200]}")
-            
+
         try:
             result = response.json()
         except ValueError as exc:
             raise RuntimeError("أعاد مزود الذكاء استجابة غير صالحة بدلاً من JSON.") from exc
-            
+
         if not isinstance(result, dict):
             raise RuntimeError("صيغة استجابة مزود الذكاء غير متوقعة.")
-            
+
         return result
 
     raise RuntimeError("تعذر إكمال الاتصال بمزود الذكاء بعد محاولات تلقائية.") from last_error
@@ -560,7 +560,7 @@ def hax_friendly_error(raw, low=""):
         if status >= 500:
             return "خدمة Cloudflare Workers AI تواجه خطأً داخلياً (HTTP " + str(status) + "). أعد المحاولة لاحقاً."
         return "فشل طلب Cloudflare Workers AI" + (f" (HTTP {status})" if status else "") + ". راجع سجل FadeHost لمعرفة التفاصيل؛ لم يتم تغيير إعداداتك."
-    
+
     if any(term in low for term in ("401", "invalid api key", "incorrect api key", "unauthorized")):
         return "مفتاح API مرفوض أو غير صحيح. راجع قيمة API_KEY في إعدادات الاستضافة دون إرسالها هنا."
     if any(term in low for term in ("model_not_found", "model does not exist", "404")):
@@ -3500,7 +3500,7 @@ def _get_flux_engine():
             token = os.getenv("REPLICATE_API_TOKEN")
             if not token:
                 return None
-            
+
             replicate.api_token = token
             _FLUX_ENGINE = {
                 "model": "black-forest-labs/flux-2-pro",
@@ -3516,9 +3516,9 @@ def handle_nsfw_command(message):
     if not text:
         bot.reply_to(message, "اكتب الوصف بعد الأمر.\nمثال: /nsfw girl in red lingerie lying on bed")
         return
-        
+
     bot.send_chat_action(message.chat.id, 'upload_photo')
-    
+
     engine = _get_flux_engine()
     if not engine:
         bot.reply_to(message, "❌ خطأ: مفتاح API غير موجود أو غير صالح.")
@@ -3527,7 +3527,7 @@ def handle_nsfw_command(message):
     try:
         # تغيير الـ Prompt ليكون أكثر سينمائية وأقل عرضة للرقابة
         nsfw_prompt = f"cinematic shot, sensual atmosphere, alluring gaze, wearing elegant red silk lingerie, soft lighting, photorealistic, 8k, highly detailed skin texture, masterpiece, best quality, {text}"
-        
+
         output = engine["api"].run(
             engine["model"],
             input={
@@ -3536,21 +3536,21 @@ def handle_nsfw_command(message):
                 "height": 1024,
                 "num_outputs": 1,
                 "guidance_scale": 3.5,
-                "safety_tolerance": 2, 
+                "safety_tolerance": 2,
                 "output_format": "png",
                 "seed": -1
             }
         )
-        
+
         if isinstance(output, list) and len(output) > 0:
             url = output[0]
         elif isinstance(output, str):
             url = output
         else:
             raise ValueError("Invalid output format from API")
-            
+
         bot.send_photo(message.chat.id, url, caption=f"🔥 Result:\n{text}")
-        
+
     except Exception as e:
         bot.reply_to(message, f"❌ Error: {str(e)[:100]}")
 
@@ -3560,9 +3560,9 @@ def handle_realistic_nsfw(message):
     if not text:
         bot.reply_to(message, "اكتب الوصف بعد الأمر.\nمثال: /realistic couple in bed, sweat, detailed anatomy")
         return
-        
+
     bot.send_chat_action(message.chat.id, 'upload_photo')
-    
+
     engine = _get_flux_engine()
     if not engine:
         bot.reply_to(message, "❌ خطأ: مفتاح API غير موجود أو غير صالح.")
@@ -3570,7 +3570,7 @@ def handle_realistic_nsfw(message):
 
     try:
         realistic_prompt = f"hyperrealistic, 8k, uhd, macro details, skin texture, pores, veins, intimate moment, passionate embrace, cinematic lighting, {text}"
-        
+
         output = engine["api"].run(
             engine["model"],
             input={
@@ -3584,16 +3584,16 @@ def handle_realistic_nsfw(message):
                 "seed": -1
             }
         )
-        
+
         if isinstance(output, list) and len(output) > 0:
             url = output[0]
         elif isinstance(output, str):
             url = output
         else:
             raise ValueError("Invalid output format from API")
-            
+
         bot.send_photo(message.chat.id, url, caption=f"🔥 Hyper-Realistic:\n{text}")
-        
+
     except Exception as e:
         bot.reply_to(message, f"❌ Error: {str(e)[:100]}")
         bot.reply_to(message, f"❌ Error: {str(e)[:100]}")
