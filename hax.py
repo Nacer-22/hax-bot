@@ -827,6 +827,18 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
         selected.add("web_search")
     if require_tool:
         selected.update({"list_files", "read_workspace_file", "file_info", "write_workspace_file", "replace_in_workspace_file"})
+        project_build_intent = bool(re.search(
+            r"(ابن|ابني|بناء|أنشئ.{0,30}(مشروع|موقع|تطبيق|برنامج|أداة)|انشئ.{0,30}(مشروع|موقع|تطبيق|برنامج|أداة)|إنشاء.{0,30}(مشروع|موقع|تطبيق|برنامج|أداة)|"
+            r"موقع.{0,25}(كامل|احترافي|متكامل|تفاعلي)|تطبيق.{0,25}(كامل|احترافي|متكامل)|مشروع.{0,25}(كامل|جديد)|"
+            r"build.{0,30}(project|website|web app|app)|create.{0,30}(project|website|web app|app)|"
+            r"develop.{0,30}(project|website|app)|website|web app|frontend|backend|dashboard)",
+            low, re.I
+        ))
+        if project_build_intent:
+            selected.update({
+                "run_workspace_tool", "system_tool_status",
+                "request_resource_install", "install_python_package"
+            })
         app_task_intent = bool(re.search(
             r"(تطبيق|app|apk|aab|واجهة|شاشة|screen|interface|ui|تصميم التطبيق|شرح التطبيق|اشرح التطبيق)",
             low, re.I
