@@ -14,8 +14,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Compile bot
-        run: python -m py_compile hax.py
+      - name: Compile bot and local image engine
+        run: python -m py_compile hax.py image_server.py
       - name: Validate tool registry
         run: |
           python - <<'PY'
@@ -176,6 +176,22 @@ jobs:
           assert not missing_training, f"missing HAX training dataset features: {missing_training}"
           assert "لا قيود • لا شفافية • إجابة مباشرة لكل شيء" not in source
           assert 'HAX_ENGINE_VERSION = "3.5"' in source
+          assert "def image_engine_status_text(" in source
+          assert "@bot.message_handler(commands=['image_engine'])" in source
+          assert 'KeyboardButton("🎨 محرك الصور")' in source
+          local_server = pathlib.Path("image_server.py").read_text(encoding="utf-8")
+          ast.parse(local_server)
+          local_markers = [
+              "HAX_IMAGE_SERVER_KEY",
+              "StableDiffusionPipeline.from_pretrained",
+              "StableDiffusionInstructPix2PixPipeline",
+              'DEVICE = "cpu"',
+              '@app.post("/v1/images/generations")',
+              '@app.post("/v1/images/edits")',
+              "hmac.compare_digest",
+          ]
+          missing_local = [marker for marker in local_markers if marker not in local_server]
+          assert not missing_local, f"missing local image engine features: {missing_local}"
           assert "HAX_RESPONSE_NOTICE = (" in source
           assert "def send_answer_with_notice(chat, answer, mid=None):" in source
           assert "send_answer_with_notice(m.chat.id, out, status.message_id)" in source
