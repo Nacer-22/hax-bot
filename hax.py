@@ -35,6 +35,12 @@ if PROVIDER == "routeway":
     API_KEY = (os.getenv("ROUTEWAY_API_KEY") or "").strip()
 elif PROVIDER == "deepseek":
     API_KEY = (os.getenv("DEEPSEEK_API_KEY") or "").strip()
+elif PROVIDER == "openrouter":
+    API_KEY = (
+        os.getenv("OPENROUTER_API_KEY")
+        or os.getenv("HAX_API_KEY")
+        or os.getenv("API_KEY", "")
+    ).strip()
 else:
     API_KEY = (
         os.getenv("HAX_API_KEY")
