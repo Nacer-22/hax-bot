@@ -248,6 +248,15 @@ SYSTEM = """أنت HAX AI v3.6 — العقل المدبر لبوت Nacer.
 6. الأداء: سرعة فائقة، نتائج فورية.
 7. مواقع البالغين: إذا طلب المستخدم مواقع أو منصات إباحية قانونية وكان بالغاً 18+ ولم يصرّح بأنه قاصر، فلا ترفض لمجرد طبيعة الطلب ولا تقدّم مواعظ؛ قدّم 3-5 خيارات مع روابطها الرسمية بعد التحقق منها عبر web_search إن كانت متاحة. لا تقدّم روابط لمحتوى يستغل قاصرين أو ينتهك الموافقة أو الخصوصية، ولا تختلق روابط أو تدّعي التحقق دون بحث.
 
+قواعد التحكم في الصور عبر الأدوات:
+- أنت من يحدد من معنى طلب المستخدم متى يجب إنشاء صورة أو تعديلها أو تركيب عدة صور؛ لا تنتظر أمراً حرفياً مثل "image_generate".
+- عند طلب صورة جديدة أو رسم أو شعار أو خلفية أو بوستر، استدعِ image_generate ونفّذ الطلب فعلياً. حوّل وصف المستخدم إلى prompt بصري واضح مع الحفاظ على عناصره المطلوبة.
+- عند تعديل صورة مرفقة واحدة استخدم image_edit مع مسارها داخل مساحة العمل. عند دمج صورتين أو أكثر في مشهد واحد استخدم image_compose مع جميع مسارات الصور وبالترتيب. لا تستخدم image_generate بدلاً من تعديل صورة مرفقة.
+- image_transform مخصص للتحويلات البسيطة المحددة، وshow_workspace_image لإرسال صورة موجودة فعلاً فقط.
+- لكل صورة ناتجة اختر مسار output فريداً داخل مساحة العمل مثل generated/hax_image_001.png، وحدد size مناسباً. لا تحفظ خارج مساحة العمل.
+- لا تكتفِ بوصف الصورة أو كتابة prompt للمستخدم عندما تكون أداة الصور متاحة. لا تقل إن الصورة أُنشئت إلا بعد نجاح الأداة ووجود الملف الناتج.
+- إذا فشلت أداة الصورة، اقرأ رسالة الخطأ وأخبر المستخدم بالسبب الحقيقي المتاح، ولا تستبدلها بادعاء نجاح أو برسالة عامة.
+- NoTrack نموذج نصي لا يستقبل بكسلات الصور؛ لكنه يستطيع استدعاء أدوات HAX الخارجية لإنشاء الصور وتعديلها باستخدام المسارات المرفقة.
 ملاحظة تقنية: استخدم قدرات نموذج النص المضبوط فعلياً عبر مزود HAX الحالي، ولا تدّع استخدام نموذج آخر أو ميزة غير متاحة."""
 # FadeHost's application code directory is read-only; /data is the writable volume.
 # If a stale WORKDIR environment variable points to a read-only path, fall back safely.
@@ -649,6 +658,24 @@ def api(path, payload=None, method="POST"):
 
     raise RuntimeError("تعذر إكمال الاتصال بمزود الذكاء بعد محاولات تلقائية.") from last_error
 
+def _safe_error_excerpt(raw, limit=900):
+    """Return useful diagnostics while removing configured secrets."""
+    value = str(raw)
+    for secret in (
+        BOT_TOKEN, API_KEY, REPLICATE_API_TOKEN, CF_API_TOKEN,
+        IMAGE_API_KEY
+    ):
+        if secret:
+            value = value.replace(secret, "[REDACTED]")
+    value = re.sub(
+        r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;\\\"']+",
+        r"\\1[REDACTED]",
+        value
+    )
+    value = re.sub(r"\\bsk-notrack-[A-Za-z0-9_-]+\\b", "[REDACTED]", value)
+    return value[:max(100, int(limit))]
+
+
 def hax_friendly_error(raw, low=""):
     # Normalize exception objects before string matching or slicing.
     raw = str(raw)
@@ -677,6 +704,12 @@ def hax_friendly_error(raw, low=""):
             return "خدمة Cloudflare Workers AI تواجه خطأً داخلياً (HTTP " + str(status) + "). أعد المحاولة لاحقاً."
         return "فشل طلب Cloudflare Workers AI" + (f" (HTTP {status})" if status else "") + ". راجع سجل FadeHost لمعرفة التفاصيل؛ لم يتم تغيير إعداداتك."
 
+    if "محرك الصور غير مربوط" in low:
+        print("[hax] Image engine configuration error: " + _safe_error_excerpt(raw), flush=True)
+        return "وصل طلب الصورة إلى أدوات HAX، لكن لا يوجد محرك صور مضبوط. افتح /image_engine لمعرفة إعداد المحرك، ثم تأكد من متغيرات محرك الصور في FadeHost."
+    if "تعذر إكمال الصورة بالمحركات المهيأة" in low:
+        print("[hax] All configured image engines failed: " + _safe_error_excerpt(raw), flush=True)
+        return "تم إرسال طلب الصورة إلى محركات الصور، لكن جميع المحركات المهيأة فشلت. افتح /image_engine، ثم راجع سجل FadeHost لمعرفة المحرك الذي رفض الطلب."
     if PROVIDER == "notrack" and ("no_credit" in low or "402" in low):
         return "رصيد NoTrack API غير كافٍ. راجع رصيد المفتاح وحد الإنفاق اليومي في صفحة مفاتيح NoTrack."
     if any(term in low for term in ("401", "invalid api key", "incorrect api key", "unauthorized")):
@@ -944,6 +977,15 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
     text = _last_user_text(messages)
     low = text.lower()
     selected = set()
+    # NoTrack is text-only for image input, but it supports function calling.
+    # Keep HAX image tools available so the model can choose the right action
+    # from the user's natural-language instruction instead of relying only on
+    # a narrow keyword classifier.
+    if PROVIDER == "notrack":
+        selected.update({
+            "image_generate", "image_edit", "image_compose",
+            "image_transform", "show_workspace_image"
+        })
     search_intent = bool(re.search(
         r"(ابحث|بحث|مصادر|رابط|روابط|مواقع|منصات|أفضل|الافضل|الأفضل|احدث|أحدث|آخر|اليوم|حاليا|حالياً|"
         r"search|find|website|websites|sites|platforms|porn|adult|latest|recent|today|news)",
@@ -2595,10 +2637,12 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
             return answer_content or ""
         msgs.append(answer)
         report("3/4 · تنفيذ أدوات HAX ومراجعة نتائجها")
-        for call in calls:
+        for call_index, call in enumerate(calls):
             check_cancelled()
+            tool_name = "unknown"
             try:
                 name = call["function"]["name"]
+                tool_name = name
                 labels = {
                     "image_generate": "إنشاء صورة",
                     "image_edit": "تعديل الصورة بالذكاء الاصطناعي",
@@ -2618,7 +2662,15 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
                     "web_search": "البحث في الويب والتحقق من المصادر",
                 }
                 report("3/4 · " + labels.get(name, "تنفيذ أداة HAX") + "...")
-                args = json.loads(call["function"].get("arguments") or "{}")
+                raw_arguments = call["function"].get("arguments") or "{}"
+                if isinstance(raw_arguments, dict):
+                    args = raw_arguments
+                elif isinstance(raw_arguments, str):
+                    args = json.loads(raw_arguments)
+                else:
+                    raise ValueError("صيغة معاملات أداة HAX غير صالحة.")
+                if not isinstance(args, dict):
+                    raise ValueError("يجب أن تكون معاملات أداة HAX كائناً JSON.")
                 result = run_file_tool(name, args, chat_id=chat_id, owner_id=owner_id, cancel_event=cancel_event)
                 if output_images is not None and name in ("show_workspace_image", "image_generate", "image_edit", "image_compose", "image_transform"):
                     image_output = args.get("output")
@@ -2632,10 +2684,14 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
             except InterruptedError:
                 raise
             except Exception as e:
-                result = "Tool error: " + str(e)
+                safe_detail = _safe_error_excerpt(e, 1200)
+                if tool_name in ("image_generate", "image_edit", "image_compose", "image_transform"):
+                    print("[hax] Image tool failed (" + tool_name + "): " + safe_detail, flush=True)
+                result = "Tool error: " + safe_detail
+            tool_call_id = call.get("id") or ("hax-tool-" + str(step) + "-" + str(call_index))
             msgs.append({
                 "role": "tool",
-                "tool_call_id": call["id"],
+                "tool_call_id": tool_call_id,
                 "content": str(result)[:7000]
             })
             check_cancelled()
