@@ -668,11 +668,11 @@ def _safe_error_excerpt(raw, limit=900):
         if secret:
             value = value.replace(secret, "[REDACTED]")
     value = re.sub(
-        r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;\\\"']+",
-        r"\\1[REDACTED]",
+        r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;\"']+",
+        r"\1[REDACTED]",
         value
     )
-    value = re.sub(r"\\bsk-notrack-[A-Za-z0-9_-]+\\b", "[REDACTED]", value)
+    value = re.sub(r"\bsk-notrack-[A-Za-z0-9_-]+\b", "[REDACTED]", value)
     return value[:max(100, int(limit))]
 
 
