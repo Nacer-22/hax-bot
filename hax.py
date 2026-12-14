@@ -952,6 +952,22 @@ def _last_user_text(messages):
             )
     return ""
 
+def _is_image_creation_request(text):
+    """Recognize natural-language image requests, including short Arabic prompts."""
+    value = str(text or "").strip()
+    if not value or _image_analysis_only(value):
+        return False
+    return bool(re.search(
+        r"(أنشئ|انشئ|إنشاء|انشاء|اصنع|صمّم|صمم|ولّد|ولد|ارسم|ارسملي|صايب|صايبلي|ديرلي|اعمل|اعمللي|"
+        r"أريد|اريد|أعطني|اعطني|هات|سوّي|سوي|generate|create|draw|make|design).{0,90}(صورة|صور|image|picture|illustration|wallpaper|logo|شعار|بوستر|ملصق|رسم|لوحة)|"
+        r"(صورة|صور|image|picture|شعار|بوستر|ملصق|لوحة).{0,70}(أنشئ|انشئ|اصنع|صمّم|صمم|ولّد|ولد|ارسم|صايب|ديرلي|اعمل|generate|create|draw)|"
+        r"(ارسم\\s*(?:لي)?\\s*\\S+|ارسملي\\s*\\S+|draw\\s+(?:me\\s+)?\\S+|"
+        r"(أريد|اريد|أبغى|ابغى|ارغب في|ديرلي|اعمللي|اعطني|أعطني|هات).{0,25}(صورة|شعار|رسم|لوحة)|"
+        r"(صورة|image|picture)\\s+(ل|عن|فيها|of|about)\\s*\\S+)",
+        value, re.I
+    ))
+
+
 def _image_analysis_only(text):
     return bool(re.search(
         r"(حلّل|حلل|اشرح|صف الصورة|ما هذا|ماذا يوجد|ما الموجود|ماذا ترى|ما الذي يظهر|اقرأ النص|استخرج النص|"
@@ -2527,6 +2543,15 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
     mode = reasoning_mode if reasoning_mode in REASONING_MODES else DEFAULT_REASONING_MODE
     profile = REASONING_MODES[mode]
     max_steps = profile["steps"]
+    request_text = _last_user_text(msgs)
+    image_task_name = None
+    if _is_image_creation_request(request_text):
+        image_task_name = "image_generate"
+    elif "مسار نسخة الصورة داخل مساحة العمل" in request_text:
+        image_task_name = "image_edit"
+    elif "مسارات الصور المرفقة داخل مساحة العمل" in request_text:
+        image_count = len(re.findall(r"الصورة\\s+\\d+\\s*:", request_text))
+        image_task_name = "image_compose" if image_count >= 2 and _image_composition_requested(request_text, image_count) else "image_edit"
 
     def check_cancelled():
         if cancel_event is not None and cancel_event.is_set():
@@ -2546,11 +2571,18 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
     report("1/4 · فهم الطلب وتحديد المطلوب")
     for step in range(max_steps):
         check_cancelled()
-        choice = "required" if (require_tool and step == 0) else "auto"
+        choice = "required" if ((require_tool or image_task_name) and step == 0) else "auto"
         selected_tools = hax_tools_for_request(
-            msgs, require_tool=require_tool, allow_web_search=enable_web_search,
+            msgs, require_tool=require_tool or bool(image_task_name), allow_web_search=enable_web_search,
             force_web_search=force_web_search
         )
+        # Expose only the correct image action so the model cannot select an
+        # unrelated file/search function for a direct image-generation request.
+        if image_task_name:
+            selected_tools = [
+                tool for tool in FILE_TOOLS
+                if tool.get("function", {}).get("name") == image_task_name
+            ]
         payload = {
             "model": hax_model_for_request(msgs),
             "messages": msgs,
@@ -2687,6 +2719,7 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
                 safe_detail = _safe_error_excerpt(e, 1200)
                 if tool_name in ("image_generate", "image_edit", "image_compose", "image_transform"):
                     print("[hax] Image tool failed (" + tool_name + "): " + safe_detail, flush=True)
+                    raise RuntimeError("فشل تنفيذ أداة الصور " + tool_name + ": " + safe_detail) from e
                 result = "Tool error: " + safe_detail
             tool_call_id = call.get("id") or ("hax-tool-" + str(step) + "-" + str(call_index))
             msgs.append({
@@ -3599,13 +3632,7 @@ def _t(m):
         msgs += [{"role": x["role"], "content": x["content"]} for x in s["hist"][-MAX_HIST:]]
         msgs.append({"role": "user", "content": content(m.text, s)})
         image_transform_request = bool(s.get("file") and s["file"].get("kind") == "image" and re.search(r"(عدّل|عدل|غيّر|غير|حوّل|حول|دوّر|دور|قص|كبّر|صغّر|resize|convert|rotate|grayscale|flip)", m.text, re.I))
-        image_generation_request = bool(re.search(
-            r"(أنشئ|انشئ|إنشاء|انشاء|اصنع|صمّم|صمم|ولّد|ولد|ارسم|ارسملي|صايب|صايبلي|ديرلي|اعمل|اعمللي|generate|create|draw|make|design).{0,70}(صورة|صور|image|picture|illustration|wallpaper|logo|شعار|بوستر|ملصق|رسم|لوحة)|"
-            r"(صورة|image|picture|شعار|بوستر|ملصق|لوحة).{0,50}(أنشئ|انشئ|اصنع|صمّم|صمم|ولّد|ولد|ارسم|صايب|ديرلي|اعمل|generate|create|draw)|"
-            r"(ارسم\s*(?:لي)?\s*\S+|ارسملي\s*\S+|draw\s+(?:me\s+)?\S+|"
-            r"(أريد|اريد|أبغى|ابغى|ارغب في|ديرلي|اعمللي).{0,20}(صورة|شعار|رسم|لوحة))",
-            m.text, re.I
-        ))
+        image_generation_request = _is_image_creation_request(m.text)
         image_analysis_only_request = _image_analysis_only(m.text)
         image_compose_request = _image_composition_requested(
             m.text,
