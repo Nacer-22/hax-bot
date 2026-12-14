@@ -2654,7 +2654,9 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
         if answer_content is not None and not isinstance(answer_content, str):
             answer_content = str(answer_content)
         if not calls and not (answer_content or "").strip():
-            if require_tool and step == 0 and PROVIDER != "notrack":
+            if PROVIDER == "notrack":
+                raise RuntimeError("أعاد NoTrack رداً فارغاً؛ لم يُنفّذ HAX أي أداة.")
+            if require_tool and step == 0:
                 msgs.append({"role": "system", "content": force_instruction})
                 continue
             if step < min(2, max_steps - 1):
