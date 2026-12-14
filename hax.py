@@ -989,7 +989,12 @@ def _image_composition_requested(text, image_count, analysis_only=False):
     ))
 
 def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, force_web_search=False):
-    """Attach only the tool schemas relevant to this request; this saves Groq ITPM."""
+    """Attach tool schemas; NoTrack receives the full available registry and chooses autonomously."""
+    if PROVIDER == "notrack":
+        return [
+            tool for tool in FILE_TOOLS
+            if allow_web_search or tool.get("function", {}).get("name") != "web_search"
+        ]
     text = _last_user_text(messages)
     low = text.lower()
     selected = set()
@@ -2545,13 +2550,14 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
     max_steps = profile["steps"]
     request_text = _last_user_text(msgs)
     image_task_name = None
-    if _is_image_creation_request(request_text):
-        image_task_name = "image_generate"
-    elif "مسار نسخة الصورة داخل مساحة العمل" in request_text:
-        image_task_name = "image_edit"
-    elif "مسارات الصور المرفقة داخل مساحة العمل" in request_text:
-        image_count = len(re.findall(r"الصورة\\s+\\d+\\s*:", request_text))
-        image_task_name = "image_compose" if image_count >= 2 and _image_composition_requested(request_text, image_count) else "image_edit"
+    if PROVIDER != "notrack":
+        if _is_image_creation_request(request_text):
+            image_task_name = "image_generate"
+        elif "مسار نسخة الصورة داخل مساحة العمل" in request_text:
+            image_task_name = "image_edit"
+        elif "مسارات الصور المرفقة داخل مساحة العمل" in request_text:
+            image_count = len(re.findall(r"الصورة\\s+\\d+\\s*:", request_text))
+            image_task_name = "image_compose" if image_count >= 2 and _image_composition_requested(request_text, image_count) else "image_edit"
 
     def check_cancelled():
         if cancel_event is not None and cancel_event.is_set():
@@ -2571,14 +2577,18 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
     report("1/4 · فهم الطلب وتحديد المطلوب")
     for step in range(max_steps):
         check_cancelled()
-        choice = "required" if ((require_tool or image_task_name) and step == 0) else "auto"
+        # NoTrack always decides whether to call a tool; the host never forces a tool call.
+        choice = "auto" if PROVIDER == "notrack" else (
+            "required" if ((require_tool or image_task_name) and step == 0) else "auto"
+        )
         selected_tools = hax_tools_for_request(
-            msgs, require_tool=require_tool or bool(image_task_name), allow_web_search=enable_web_search,
+            msgs,
+            require_tool=(False if PROVIDER == "notrack" else require_tool or bool(image_task_name)),
+            allow_web_search=enable_web_search,
             force_web_search=force_web_search
         )
-        # Expose only the correct image action so the model cannot select an
-        # unrelated file/search function for a direct image-generation request.
-        if image_task_name:
+        # Legacy providers retain their existing task-specific tool routing.
+        if image_task_name and PROVIDER != "notrack":
             selected_tools = [
                 tool for tool in FILE_TOOLS
                 if tool.get("function", {}).get("name") == image_task_name
@@ -2586,7 +2596,7 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
         payload = {
             "model": hax_model_for_request(msgs),
             "messages": msgs,
-            "temperature": 0.6 if require_tool else 1.0,
+            "temperature": 1.0 if PROVIDER == "notrack" else (0.6 if require_tool else 1.0),
             "top_p": 0.95
         }
         if selected_tools:
@@ -2653,7 +2663,7 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
         if answer_content is not None and not isinstance(answer_content, str):
             answer_content = str(answer_content)
         if not calls and not (answer_content or "").strip():
-            if require_tool and step == 0:
+            if require_tool and step == 0 and PROVIDER != "notrack":
                 msgs.append({"role": "system", "content": force_instruction})
                 continue
             if step < min(2, max_steps - 1):
@@ -3628,7 +3638,12 @@ def _t(m):
         }.get(search_mode, "تفضيل البحث الحالي: تلقائي.")
         active_session = _active_conversation(state_root)
         project_instructions = project_context_for(active_session)
-        msgs = [{"role": "system", "content": SYSTEM + "\n\n" + search_instructions + project_instructions}]
+        system_content = (
+            "HAX AI"
+            if PROVIDER == "notrack"
+            else SYSTEM + "\n\n" + search_instructions + project_instructions
+        )
+        msgs = [{"role": "system", "content": system_content}]
         msgs += [{"role": x["role"], "content": x["content"]} for x in s["hist"][-MAX_HIST:]]
         msgs.append({"role": "user", "content": content(m.text, s)})
         image_transform_request = bool(s.get("file") and s["file"].get("kind") == "image" and re.search(r"(عدّل|عدل|غيّر|غير|حوّل|حول|دوّر|دور|قص|كبّر|صغّر|resize|convert|rotate|grayscale|flip)", m.text, re.I))
