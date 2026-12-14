@@ -711,7 +711,7 @@ def hax_friendly_error(raw, low=""):
         return "تم إرسال طلب الصورة إلى محركات الصور، لكن جميع المحركات المهيأة فشلت. افتح /image_engine، ثم راجع سجل FadeHost لمعرفة المحرك الذي رفض الطلب."
 
     image_tool_error = re.search(
-        r"فشل تنفيذ أداة الصور\\s+([a-z_]+):\\s*(.*)",
+        r"فشل تنفيذ أداة الصور\s+([a-z_]+):\s*(.*)",
         raw, re.IGNORECASE | re.DOTALL
     )
     if image_tool_error:
