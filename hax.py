@@ -29,7 +29,7 @@ if not BOT_TOKEN:
     raise RuntimeError("Set TELEGRAM_BOT_TOKEN in the hosting environment.")
 # Routeway and official DeepSeek are selectable text providers; legacy providers remain available.
 PROVIDER = (os.getenv("PROVIDER") or "routeway").strip().lower()
-if PROVIDER not in ("routeway", "deepseek", "deepinfra", "groq", "openrouter", "ollama"):
+if PROVIDER not in ("routeway", "deepseek", "deepinfra", "groq", "openrouter", "ollama", "notrack"):
     raise RuntimeError("Unsupported HAX provider: " + PROVIDER)
 if PROVIDER == "routeway":
     API_KEY = (os.getenv("ROUTEWAY_API_KEY") or "").strip()
@@ -37,6 +37,8 @@ elif PROVIDER == "deepseek":
     API_KEY = (os.getenv("DEEPSEEK_API_KEY") or "").strip()
 elif PROVIDER == "deepinfra":
     API_KEY = (os.getenv("DEEPINFRA_API_KEY") or os.getenv("DEEPINFRA_TOKEN") or "").strip()
+elif PROVIDER == "notrack":
+    API_KEY = (os.getenv("NOTRACK_API_KEY") or "").strip()
 elif PROVIDER == "openrouter":
     # Never fall back to the legacy Groq API_KEY: it is a different provider key.
     API_KEY = (os.getenv("OPENROUTER_API_KEY") or "").strip()
@@ -71,6 +73,9 @@ if PROVIDER == "routeway":
 elif PROVIDER == "deepseek":
     # Use the current official DeepSeek Flash model unless explicitly overridden.
     HAX_MODEL = (os.getenv("DEEPSEEK_MODEL") or "deepseek-flash").strip()
+elif PROVIDER == "notrack":
+    # NoTrack exposes one public model id; avoid inheriting a previous provider model.
+    HAX_MODEL = (os.getenv("NOTRACK_MODEL") or "notrack-uncensored").strip()
 elif PROVIDER == "openrouter":
     # OpenRouter model remains independently configurable.
     HAX_MODEL = (os.getenv("HAX_MODEL") or "meta-llama/llama-3.3-70b-instruct:free").strip()
@@ -111,7 +116,8 @@ BASES = {"ollama": "http://127.0.0.1:11434/v1",
          "groq": "https://api.groq.com/openai/v1",
          "routeway": "https://api.routeway.ai/v1",
          "deepseek": "https://api.deepseek.com",
-         "deepinfra": "https://api.deepinfra.com/v1/openai"}
+         "deepinfra": "https://api.deepinfra.com/v1/openai",
+         "notrack": "https://api.notrack.ai/v1"}
 BASE = BASES.get(PROVIDER, BASES["openrouter"])
 
 def hax_has_image(messages):
@@ -131,6 +137,27 @@ def hax_model_for_request(messages):
             return HAX_MODEL
         if PROVIDER == "deepseek" and HAX_MODEL == "deepseek-flash":
             return HAX_MODEL
+        if PROVIDER == "notrack":
+            # NoTrack API accepts text only. For image edits, pass the saved workspace paths
+            # to HAX image tools instead of sending image_url parts to the text endpoint.
+            last_user = next((m for m in reversed(messages) if m.get("role") == "user"), None)
+            body = last_user.get("content") if isinstance(last_user, dict) else None
+            if isinstance(body, list):
+                text_parts = "\\n".join(
+                    str(part.get("text", "")) for part in body
+                    if isinstance(part, dict) and part.get("type") == "text"
+                )
+                has_workspace_image = (
+                    "مسار نسخة الصورة داخل مساحة العمل" in text_parts
+                    or "مسارات الصور المرفقة داخل مساحة العمل" in text_parts
+                )
+                if has_workspace_image and not _image_analysis_only(text_parts):
+                    last_user["content"] = text_parts
+                    return HAX_MODEL
+            raise RuntimeError(
+                "واجهة NoTrack API نصية فقط ولا تستقبل الصور للتحليل. يمكن لـ HAX استخدام أدواته "
+                "الخارجية لتعديل/إنشاء الصور، أما وصف محتوى الصورة فيحتاج نموذج رؤية منفصلاً."
+            )
         if PROVIDER == "deepinfra":
             # Llama 3.3 Turbo is text-only; preserve workspace paths for HAX image-edit tools.
             last_user = next((m for m in reversed(messages) if m.get("role") == "user"), None)
@@ -523,6 +550,8 @@ def api(path, payload=None, method="POST"):
             raise RuntimeError("مفتاح Routeway غير مضبوط. أضف المفتاح في FadeHost باسم ROUTEWAY_API_KEY.")
         if PROVIDER == "deepseek":
             raise RuntimeError("مفتاح DeepSeek غير مضبوط. أضف المفتاح في FadeHost باسم DEEPSEEK_API_KEY.")
+        if PROVIDER == "notrack":
+            raise RuntimeError("مفتاح NoTrack غير مضبوط. أضف المفتاح في FadeHost باسم NOTRACK_API_KEY.")
         if PROVIDER == "deepinfra":
             raise RuntimeError("مفتاح DeepInfra غير مضبوط. أضف المفتاح في FadeHost باسم DEEPINFRA_API_KEY.")
         if PROVIDER == "openrouter":
@@ -648,7 +677,12 @@ def hax_friendly_error(raw, low=""):
             return "خدمة Cloudflare Workers AI تواجه خطأً داخلياً (HTTP " + str(status) + "). أعد المحاولة لاحقاً."
         return "فشل طلب Cloudflare Workers AI" + (f" (HTTP {status})" if status else "") + ". راجع سجل FadeHost لمعرفة التفاصيل؛ لم يتم تغيير إعداداتك."
 
+    if PROVIDER == "notrack" and ("no_credit" in low or "402" in low):
+        return "رصيد NoTrack API غير كافٍ. راجع رصيد المفتاح وحد الإنفاق اليومي في صفحة مفاتيح NoTrack."
     if any(term in low for term in ("401", "invalid api key", "incorrect api key", "unauthorized")):
+        if PROVIDER == "notrack":
+            print("[hax] NoTrack authentication response: " + raw[:700], flush=True)
+            return "رفض NoTrack API مفتاح المصادقة. تحقق من أن NOTRACK_API_KEY يحتوي المفتاح الكامل النشط. لا ترسل المفتاح هنا."
         if PROVIDER == "openrouter":
             print("[hax] OpenRouter authentication response: " + raw[:700], flush=True)
             return "رفض OpenRouter مفتاح المصادقة. تأكد أن OPENROUTER_API_KEY يحتوي المفتاح الكامل النشط من OpenRouter، وليس مفتاح Groq الموجود في API_KEY. لا ترسل المفتاح هنا."
