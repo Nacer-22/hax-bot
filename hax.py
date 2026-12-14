@@ -3480,9 +3480,41 @@ def _d(m):
 @bot.message_handler(content_types=['photo'])
 def _p(m):
     try:
-        i = bot.get_file(m.photo[-1].file_id)
+        file_id = m.photo[-1].file_id
         fp = os.path.join(UP, f"i{m.message_id}.jpg")
-        open(fp, "wb").write(bot.download_file(i.file_path))
+        os.makedirs(UP, exist_ok=True)
+
+        # Retry only transient Telegram network interruptions during photo receipt.
+        last_error = None
+        photo_bytes = None
+        for attempt in range(4):
+            try:
+                telegram_file = bot.get_file(file_id)
+                photo_bytes = bot.download_file(telegram_file.file_path)
+                if not photo_bytes:
+                    raise ConnectionError("Telegram returned an empty photo download.")
+                break
+            except (requests.exceptions.ConnectionError, requests.exceptions.Timeout,
+                    ConnectionResetError, socket.timeout) as exc:
+                last_error = exc
+                print(
+                    f"[telegram] photo download connection failed "
+                    f"(attempt {attempt + 1}/4): {type(exc).__name__}",
+                    flush=True
+                )
+                if attempt < 3:
+                    time.sleep(attempt + 1)
+        if photo_bytes is None:
+            raise RuntimeError(
+                "انقطع الاتصال بخوادم Telegram أثناء تنزيل الصورة بعد 4 محاولات. "
+                "أعد إرسال الصورة بعد قليل."
+            ) from last_error
+
+        tmp_fp = fp + ".part"
+        with open(tmp_fp, "wb") as photo_file:
+            photo_file.write(photo_bytes)
+        os.replace(tmp_fp, fp)
+
         state = st(m.chat.id)
         uploaded_image = img(fp)
         image_refs = [item for item in state.get("image_refs", []) if item.get("path") != uploaded_image["path"]]
@@ -3491,7 +3523,8 @@ def _p(m):
         state["file"] = uploaded_image
         save()
         bot.reply_to(m, "استُلمت الصورة. يمكنك إرسال حتى 4 صور مرجعية ثم كتابة وصف التعديل المطلوب.")
-    except Exception as e: bot.reply_to(m, f"خطأ: {e}")
+    except Exception as e:
+        bot.reply_to(m, f"خطأ: {e}")
 
 def _adult_sites_quick_reply(text):
     value = str(text or "").strip()
