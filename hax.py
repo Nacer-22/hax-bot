@@ -3631,12 +3631,14 @@ def _t(m):
         }.get(search_mode, "تفضيل البحث الحالي: تلقائي.")
         active_session = _active_conversation(state_root)
         project_instructions = project_context_for(active_session)
-        system_content = (
-            "HAX AI"
+        msgs = (
+            []
             if PROVIDER == "notrack"
-            else SYSTEM + "\n\n" + search_instructions + project_instructions
+            else [{
+                "role": "system",
+                "content": SYSTEM + "\n\n" + search_instructions + project_instructions
+            }]
         )
-        msgs = [{"role": "system", "content": system_content}]
         msgs += [{"role": x["role"], "content": x["content"]} for x in s["hist"][-MAX_HIST:]]
         msgs.append({"role": "user", "content": content(m.text, s)})
         image_transform_request = bool(s.get("file") and s["file"].get("kind") == "image" and re.search(r"(عدّل|عدل|غيّر|غير|حوّل|حول|دوّر|دور|قص|كبّر|صغّر|resize|convert|rotate|grayscale|flip)", m.text, re.I))
