@@ -709,6 +709,23 @@ def hax_friendly_error(raw, low=""):
     if "تعذر إكمال الصورة بالمحركات المهيأة" in low:
         print("[hax] All configured image engines failed: " + _safe_error_excerpt(raw), flush=True)
         return "تم إرسال طلب الصورة إلى محركات الصور، لكن جميع المحركات المهيأة فشلت. افتح /image_engine، ثم راجع سجل FadeHost لمعرفة المحرك الذي رفض الطلب."
+
+    image_tool_error = re.search(
+        r"فشل تنفيذ أداة الصور\\s+([a-z_]+):\\s*(.*)",
+        raw, re.IGNORECASE | re.DOTALL
+    )
+    if image_tool_error:
+        tool_name = image_tool_error.group(1)
+        detail = _safe_error_excerpt(image_tool_error.group(2), 850).strip()
+        print(
+            "[hax] Image tool diagnostic (" + tool_name + "): " + detail,
+            flush=True
+        )
+        return (
+            "تعذر تنفيذ أداة الصور (" + tool_name + "). "
+            "سبب الخطأ الذي أعاده النظام: "
+            + (detail or "لم تُرجع الأداة تفاصيل إضافية.")
+        )
     if PROVIDER == "notrack" and ("no_credit" in low or "402" in low):
         return "رصيد NoTrack API غير كافٍ. راجع رصيد المفتاح وحد الإنفاق اليومي في صفحة مفاتيح NoTrack."
     if any(term in low for term in ("401", "invalid api key", "incorrect api key", "unauthorized")):
