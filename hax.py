@@ -71,7 +71,7 @@ elif PROVIDER == "deepseek":
     HAX_MODEL = (os.getenv("DEEPSEEK_MODEL") or "deepseek-flash").strip()
 elif PROVIDER == "openrouter":
     # Keep OpenRouter on the requested DeepSeek chat model unless HAX_MODEL overrides it.
-    HAX_MODEL = (os.getenv("HAX_MODEL") or "deepseek/deepseek-chat").strip()
+    HAX_MODEL = (os.getenv("HAX_MODEL") or "meta-llama/llama-3.3-70b-instruct:free").strip()
 else:
     HAX_MODEL = (
         os.getenv("HAX_MODEL")
