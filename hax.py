@@ -998,15 +998,6 @@ def hax_tools_for_request(messages, require_tool=False, allow_web_search=True, f
     text = _last_user_text(messages)
     low = text.lower()
     selected = set()
-    # NoTrack is text-only for image input, but it supports function calling.
-    # Keep HAX image tools available so the model can choose the right action
-    # from the user's natural-language instruction instead of relying only on
-    # a narrow keyword classifier.
-    if PROVIDER == "notrack":
-        selected.update({
-            "image_generate", "image_edit", "image_compose",
-            "image_transform", "show_workspace_image"
-        })
     search_intent = bool(re.search(
         r"(ابحث|بحث|مصادر|رابط|روابط|مواقع|منصات|أفضل|الافضل|الأفضل|احدث|أحدث|آخر|اليوم|حاليا|حالياً|"
         r"search|find|website|websites|sites|platforms|porn|adult|latest|recent|today|news)",
