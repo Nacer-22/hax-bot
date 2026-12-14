@@ -27,12 +27,14 @@ import ipaddress, socket
 BOT_TOKEN = os.getenv("BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or os.getenv("TOKEN")
 if not BOT_TOKEN:
     raise RuntimeError("Set TELEGRAM_BOT_TOKEN in the hosting environment.")
-# Routeway is the default text provider; legacy providers remain selectable explicitly.
+# Routeway and official DeepSeek are selectable text providers; legacy providers remain available.
 PROVIDER = (os.getenv("PROVIDER") or "routeway").strip().lower()
-if PROVIDER not in ("routeway", "groq", "openrouter", "ollama"):
+if PROVIDER not in ("routeway", "deepseek", "groq", "openrouter", "ollama"):
     raise RuntimeError("Unsupported HAX provider: " + PROVIDER)
 if PROVIDER == "routeway":
     API_KEY = (os.getenv("ROUTEWAY_API_KEY") or "").strip()
+elif PROVIDER == "deepseek":
+    API_KEY = (os.getenv("DEEPSEEK_API_KEY") or "").strip()
 else:
     API_KEY = (
         os.getenv("HAX_API_KEY")
@@ -61,6 +63,9 @@ HAX_BRAND_HEADER = f"🔥 {HAX_NAME}\n{HAX_TAGLINE}\n{HAX_CREATOR}"
 if PROVIDER == "routeway":
     # Do not inherit an old Qwen/Groq MODEL value when switching providers.
     HAX_MODEL = (os.getenv("ROUTEWAY_MODEL") or "deepseek-v4.1-flash:free").strip()
+elif PROVIDER == "deepseek":
+    # Use the current official DeepSeek Flash model unless explicitly overridden.
+    HAX_MODEL = (os.getenv("DEEPSEEK_MODEL") or "deepseek-flash").strip()
 else:
     HAX_MODEL = (
         os.getenv("HAX_MODEL")
@@ -94,7 +99,8 @@ except (TypeError, ValueError):
 BASES = {"ollama": "http://127.0.0.1:11434/v1",
          "openrouter": "https://openrouter.ai/api/v1",
          "groq": "https://api.groq.com/openai/v1",
-         "routeway": "https://api.routeway.ai/v1"}
+         "routeway": "https://api.routeway.ai/v1",
+         "deepseek": "https://api.deepseek.com"}
 BASE = BASES.get(PROVIDER, BASES["openrouter"])
 
 def hax_has_image(messages):
@@ -111,6 +117,8 @@ def hax_model_for_request(messages):
     if hax_has_image(messages):
         # Qwen 3.8 on Groq supports image input and function calling.
         if PROVIDER == "groq" and HAX_MODEL == "qwen/qwen3.8-27b":
+            return HAX_MODEL
+        if PROVIDER == "deepseek" and HAX_MODEL == "deepseek-flash":
             return HAX_MODEL
         if HAX_VISION_MODEL:
             return HAX_VISION_MODEL
@@ -136,6 +144,18 @@ def hax_apply_reasoning(payload, model, mode):
             "quick": "low", "balanced": "medium", "deep": "high", "max": "xhigh"
         }[mode]
         payload["reasoning_format"] = "hidden"
+    elif PROVIDER == "deepseek":
+        # DeepSeek's required tool choice is unsupported in thinking mode.
+        if payload.get("tool_choice") == "required":
+            payload["thinking"] = {"type": "disabled"}
+            payload["reasoning_effort"] = "none"
+        else:
+            payload["thinking"] = {
+                "type": "disabled" if mode == "quick" else "enabled"
+            }
+            payload["reasoning_effort"] = {
+                "quick": "none", "balanced": "low", "deep": "high", "max": "max"
+            }[mode]
     return payload
 
 
@@ -456,7 +476,9 @@ def api(path, payload=None, method="POST"):
     h = {"Content-Type": "application/json"}
     if not API_KEY:
         if PROVIDER == "routeway":
-            raise RuntimeError("مفتاح Routeway غير مضبوط. أضف المفتاح المجاني في FadeHost باسم ROUTEWAY_API_KEY.")
+            raise RuntimeError("مفتاح Routeway غير مضبوط. أضف المفتاح في FadeHost باسم ROUTEWAY_API_KEY.")
+        if PROVIDER == "deepseek":
+            raise RuntimeError("مفتاح DeepSeek غير مضبوط. أضف المفتاح في FadeHost باسم DEEPSEEK_API_KEY.")
         raise RuntimeError("مفتاح API غير مضبوط. أضف API_KEY أو GROQ_API_KEY في إعدادات الاستضافة.")
     h["Authorization"] = "Bearer " + API_KEY
     if PROVIDER == "openrouter":
