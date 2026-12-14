@@ -143,7 +143,7 @@ def hax_model_for_request(messages):
             last_user = next((m for m in reversed(messages) if m.get("role") == "user"), None)
             body = last_user.get("content") if isinstance(last_user, dict) else None
             if isinstance(body, list):
-                text_parts = "\\n".join(
+                text_parts = "\n".join(
                     str(part.get("text", "")) for part in body
                     if isinstance(part, dict) and part.get("type") == "text"
                 )
