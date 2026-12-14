@@ -36,11 +36,8 @@ if PROVIDER == "routeway":
 elif PROVIDER == "deepseek":
     API_KEY = (os.getenv("DEEPSEEK_API_KEY") or "").strip()
 elif PROVIDER == "openrouter":
-    API_KEY = (
-        os.getenv("OPENROUTER_API_KEY")
-        or os.getenv("HAX_API_KEY")
-        or os.getenv("API_KEY", "")
-    ).strip()
+    # Never fall back to the legacy Groq API_KEY: it is a different provider key.
+    API_KEY = (os.getenv("OPENROUTER_API_KEY") or "").strip()
 else:
     API_KEY = (
         os.getenv("HAX_API_KEY")
@@ -485,6 +482,8 @@ def api(path, payload=None, method="POST"):
             raise RuntimeError("مفتاح Routeway غير مضبوط. أضف المفتاح في FadeHost باسم ROUTEWAY_API_KEY.")
         if PROVIDER == "deepseek":
             raise RuntimeError("مفتاح DeepSeek غير مضبوط. أضف المفتاح في FadeHost باسم DEEPSEEK_API_KEY.")
+        if PROVIDER == "openrouter":
+            raise RuntimeError("مفتاح OpenRouter غير مضبوط. أضف المفتاح في FadeHost باسم OPENROUTER_API_KEY.")
         raise RuntimeError("مفتاح API غير مضبوط. أضف API_KEY أو GROQ_API_KEY في إعدادات الاستضافة.")
     h["Authorization"] = "Bearer " + API_KEY
     if PROVIDER == "openrouter":
@@ -607,7 +606,10 @@ def hax_friendly_error(raw, low=""):
         return "فشل طلب Cloudflare Workers AI" + (f" (HTTP {status})" if status else "") + ". راجع سجل FadeHost لمعرفة التفاصيل؛ لم يتم تغيير إعداداتك."
 
     if any(term in low for term in ("401", "invalid api key", "incorrect api key", "unauthorized")):
-        return "مفتاح API مرفوض أو غير صحيح. راجع قيمة API_KEY في إعدادات الاستضافة دون إرسالها هنا."
+        if PROVIDER == "openrouter":
+            print("[hax] OpenRouter authentication response: " + raw[:700], flush=True)
+            return "رفض OpenRouter مفتاح المصادقة. تأكد أن OPENROUTER_API_KEY يحتوي المفتاح الكامل النشط من OpenRouter، وليس مفتاح Groq الموجود في API_KEY. لا ترسل المفتاح هنا."
+        return "مفتاح API مرفوض أو غير صحيح. راجع متغير المفتاح الخاص بالمزود المحدد في إعدادات الاستضافة دون إرساله هنا."
     if any(term in low for term in ("model_not_found", "model does not exist", "404")):
         return "النموذج المحدد غير متاح لدى المزود. تحقق من اسم MODEL أو اختر نموذجاً مدعوماً."
     if any(term in low for term in ("context_length", "maximum context", "too many tokens")):
