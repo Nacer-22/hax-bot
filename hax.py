@@ -29,12 +29,14 @@ if not BOT_TOKEN:
     raise RuntimeError("Set TELEGRAM_BOT_TOKEN in the hosting environment.")
 # Routeway and official DeepSeek are selectable text providers; legacy providers remain available.
 PROVIDER = (os.getenv("PROVIDER") or "routeway").strip().lower()
-if PROVIDER not in ("routeway", "deepseek", "groq", "openrouter", "ollama"):
+if PROVIDER not in ("routeway", "deepseek", "deepinfra", "groq", "openrouter", "ollama"):
     raise RuntimeError("Unsupported HAX provider: " + PROVIDER)
 if PROVIDER == "routeway":
     API_KEY = (os.getenv("ROUTEWAY_API_KEY") or "").strip()
 elif PROVIDER == "deepseek":
     API_KEY = (os.getenv("DEEPSEEK_API_KEY") or "").strip()
+elif PROVIDER == "deepinfra":
+    API_KEY = (os.getenv("DEEPINFRA_API_KEY") or os.getenv("DEEPINFRA_TOKEN") or "").strip()
 elif PROVIDER == "openrouter":
     # Never fall back to the legacy Groq API_KEY: it is a different provider key.
     API_KEY = (os.getenv("OPENROUTER_API_KEY") or "").strip()
@@ -70,8 +72,10 @@ elif PROVIDER == "deepseek":
     # Use the current official DeepSeek Flash model unless explicitly overridden.
     HAX_MODEL = (os.getenv("DEEPSEEK_MODEL") or "deepseek-flash").strip()
 elif PROVIDER == "openrouter":
-    # Keep OpenRouter on the requested DeepSeek chat model unless HAX_MODEL overrides it.
+    # OpenRouter model remains independently configurable.
     HAX_MODEL = (os.getenv("HAX_MODEL") or "meta-llama/llama-3.3-70b-instruct:free").strip()
+elif PROVIDER == "deepinfra":
+    HAX_MODEL = (os.getenv("DEEPINFRA_MODEL") or "meta-llama/Llama-3.3-70B-Instruct-Turbo").strip()
 else:
     HAX_MODEL = (
         os.getenv("HAX_MODEL")
@@ -106,7 +110,8 @@ BASES = {"ollama": "http://127.0.0.1:11434/v1",
          "openrouter": "https://openrouter.ai/api/v1",
          "groq": "https://api.groq.com/openai/v1",
          "routeway": "https://api.routeway.ai/v1",
-         "deepseek": "https://api.deepseek.com"}
+         "deepseek": "https://api.deepseek.com",
+         "deepinfra": "https://api.deepinfra.com/v1/openai"}
 BASE = BASES.get(PROVIDER, BASES["openrouter"])
 
 def hax_has_image(messages):
@@ -126,6 +131,22 @@ def hax_model_for_request(messages):
             return HAX_MODEL
         if PROVIDER == "deepseek" and HAX_MODEL == "deepseek-flash":
             return HAX_MODEL
+        if PROVIDER == "deepinfra":
+            # Llama 3.3 Turbo is text-only; preserve workspace paths for HAX image-edit tools.
+            last_user = next((m for m in reversed(messages) if m.get("role") == "user"), None)
+            body = last_user.get("content") if isinstance(last_user, dict) else None
+            if isinstance(body, list):
+                text_parts = "\\n".join(
+                    str(part.get("text", "")) for part in body
+                    if isinstance(part, dict) and part.get("type") == "text"
+                )
+                has_workspace_image = (
+                    "مسار نسخة الصورة داخل مساحة العمل" in text_parts
+                    or "مسارات الصور المرفقة داخل مساحة العمل" in text_parts
+                )
+                if has_workspace_image and not _image_analysis_only(text_parts):
+                    last_user["content"] = text_parts
+                    return HAX_MODEL
         if PROVIDER == "openrouter" and HAX_MODEL == "deepseek/deepseek-chat":
             # DeepSeek Chat is text-only. For an actual image-edit task, keep the
             # workspace paths and prompt but leave pixel processing to the image engine.
@@ -502,6 +523,8 @@ def api(path, payload=None, method="POST"):
             raise RuntimeError("مفتاح Routeway غير مضبوط. أضف المفتاح في FadeHost باسم ROUTEWAY_API_KEY.")
         if PROVIDER == "deepseek":
             raise RuntimeError("مفتاح DeepSeek غير مضبوط. أضف المفتاح في FadeHost باسم DEEPSEEK_API_KEY.")
+        if PROVIDER == "deepinfra":
+            raise RuntimeError("مفتاح DeepInfra غير مضبوط. أضف المفتاح في FadeHost باسم DEEPINFRA_API_KEY.")
         if PROVIDER == "openrouter":
             raise RuntimeError("مفتاح OpenRouter غير مضبوط. أضف المفتاح في FadeHost باسم OPENROUTER_API_KEY.")
         raise RuntimeError("مفتاح API غير مضبوط. أضف API_KEY أو GROQ_API_KEY في إعدادات الاستضافة.")
