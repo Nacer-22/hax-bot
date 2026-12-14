@@ -74,8 +74,7 @@ elif PROVIDER == "deepseek":
     # Use the current official DeepSeek Flash model unless explicitly overridden.
     HAX_MODEL = (os.getenv("DEEPSEEK_MODEL") or "deepseek-flash").strip()
 elif PROVIDER == "notrack":
-    # NoTrack exposes one public model id; avoid inheriting a previous provider model.
-    HAX_MODEL = (os.getenv("NOTRACK_MODEL") or "notrack-uncensored").strip()
+    HAX_MODEL = "notrack-uncensored"
 elif PROVIDER == "openrouter":
     # OpenRouter model remains independently configurable.
     HAX_MODEL = (os.getenv("HAX_MODEL") or "meta-llama/llama-3.3-70b-instruct:free").strip()
@@ -2586,10 +2585,14 @@ def llm(msgs, require_tool=False, cancel_event=None, progress=None, reasoning_mo
             ]
         payload = {
             "model": hax_model_for_request(msgs),
-            "messages": msgs,
-            "temperature": 1.0 if PROVIDER == "notrack" else (0.6 if require_tool else 1.0),
-            "top_p": 0.95
+            "messages": msgs
         }
+        if PROVIDER == "notrack":
+            # Bare mode adds no API-key persona or extra system prompt.
+            payload["notrack"] = {"persona": "bare"}
+        else:
+            payload["temperature"] = 0.6 if require_tool else 1.0
+            payload["top_p"] = 0.95
         if selected_tools:
             payload["tools"] = selected_tools
             payload["tool_choice"] = choice
